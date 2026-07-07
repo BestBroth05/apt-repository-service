@@ -1,0 +1,41 @@
+{
+  "name": "ota-firmware-service",
+  "version": "0.1.0",
+  "description": "Independent serverless microservice to manage Over-The-Air (OTA) Bootloader firmware updates. Built with AWS SAM and defined entirely as Infrastructure as Code.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "build": "sam build",
+    "validate": "sam validate --lint",
+    "deploy": "sam deploy",
+    "deploy:guided": "sam deploy --guided",
+    "local:api": "sam local start-api",
+    "local:upload": "sam local invoke FirmwareUploadFunction --event events/firmware-upload.json",
+    "local:check": "sam local invoke FirmwareCheckFunction --event events/firmware-check.json"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/aws-lambda": "^8.10.162",
+    "@types/node": "^26.1.0",
+    "@vitest/coverage-v8": "^4.1.10",
+    "eslint": "^10.6.0",
+    "prettier": "^3.9.4",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.63.0",
+    "vitest": "^4.1.10"
+  }
+}

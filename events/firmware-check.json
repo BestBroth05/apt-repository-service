@@ -1,0 +1,27 @@
+{
+  "resource": "/firmware/check",
+  "path": "/firmware/check",
+  "httpMethod": "POST",
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "multiValueHeaders": {},
+  "queryStringParameters": null,
+  "multiValueQueryStringParameters": null,
+  "pathParameters": null,
+  "stageVariables": null,
+  "requestContext": {
+    "resourceId": "example",
+    "resourcePath": "/firmware/check",
+    "httpMethod": "POST",
+    "path": "/dev/firmware/check",
+    "stage": "dev",
+    "requestId": "local-invoke-check",
+    "identity": {
+      "sourceIp": "127.0.0.1",
+      "userAgent": "sam-local"
+    }
+  },
+  "body": "{\"deviceModel\":\"bootloader-x1\",\"currentVersion\":\"1.2.2\"}",
+  "isBase64Encoded": false
+}

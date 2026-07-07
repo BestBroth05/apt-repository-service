@@ -1,0 +1,240 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Description: >-
+  OTA Firmware Service - Independent serverless microservice to manage
+  Over-The-Air (OTA) Bootloader firmware updates. Fully defined as
+  Infrastructure as Code (AWS SAM / CloudFormation). This template is
+  account-agnostic and parameterised so it can be deployed unchanged into any
+  AWS account (developer account and, later, the customer account).
+
+# ---------------------------------------------------------------------------
+# Parameters
+# Everything account/environment specific is a parameter with a sensible
+# default. No account IDs, ARNs or bucket names are hard-coded.
+# ---------------------------------------------------------------------------
+Parameters:
+  ProjectName:
+    Type: String
+    Default: ota-firmware-service
+    Description: Logical project name used for resource naming and tagging.
+    AllowedPattern: '^[a-z][a-z0-9-]{2,40}$'
+    ConstraintDescription: Lowercase letters, numbers and hyphens (3-41 chars).
+
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Deployment environment. Also used as the API Gateway stage name.
+
+  Owner:
+    Type: String
+    Default: ota-platform-team
+    Description: >-
+      Owner tag value applied to the stack and taggable resources (team or email).
+      Override to match your organisation's tagging policy.
+    AllowedPattern: '^[A-Za-z0-9._@ -]{2,64}$'
+    ConstraintDescription: 2-64 chars; letters, numbers, spaces and . _ @ - allowed.
+
+  LogLevel:
+    Type: String
+    Default: info
+    AllowedValues:
+      - debug
+      - info
+      - warn
+      - error
+    Description: Log verbosity injected into the Lambda functions.
+
+  LogRetentionInDays:
+    Type: Number
+    Default: 30
+    AllowedValues:
+      - 1
+      - 3
+      - 5
+      - 7
+      - 14
+      - 30
+      - 60
+      - 90
+      - 120
+      - 150
+      - 180
+      - 365
+      - 400
+      - 545
+      - 731
+      - 1096
+      - 1827
+      - 3653
+    Description: CloudWatch Logs retention (days) for the Lambda log groups.
+
+# ---------------------------------------------------------------------------
+# Globals - shared configuration applied to all SAM functions / APIs.
+# arm64 (Graviton) for better price/performance, active X-Ray tracing and
+# consistent tagging are enabled from day one (Well-Architected).
+# ---------------------------------------------------------------------------
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures:
+      - arm64
+    MemorySize: 256
+    Timeout: 10
+    Tracing: Active
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
+        PROJECT_NAME: !Ref ProjectName
+        LOG_LEVEL: !Ref LogLevel
+        # Enable source-map-backed stack traces for the esbuild bundles.
+        NODE_OPTIONS: --enable-source-maps
+    Tags:
+      Project: !Ref ProjectName
+      Environment: !Ref Environment
+      Owner: !Ref Owner
+      ManagedBy: aws-sam
+  Api:
+    TracingEnabled: true
+
+Resources:
+  # IAM posture (least privilege): SAM auto-generates each function's execution
+  # role with the minimum required today -- CloudWatch Logs write plus X-Ray
+  # write (because Tracing is Active) and nothing else. No wildcard or admin
+  # policies are attached. As AWS integrations (S3, Secrets Manager, CloudFront)
+  # are added, permissions will be granted per function via scoped SAM policy
+  # templates -- never broad managed policies. See docs/adr/0005.
+  #
+  # -------------------------------------------------------------------------
+  # REST API (API Gateway v1). Chosen over HTTP API to allow API keys, usage
+  # plans, request validation and WAF in later milestones (see docs/adr/0003).
+  # -------------------------------------------------------------------------
+  FirmwareApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub '${ProjectName}-${Environment}'
+      StageName: !Ref Environment
+      EndpointConfiguration:
+        Type: REGIONAL
+      Tags:
+        Project: !Ref ProjectName
+        Environment: !Ref Environment
+        Owner: !Ref Owner
+        ManagedBy: aws-sam
+
+  # -------------------------------------------------------------------------
+  # Lambda: POST /firmware/upload
+  # -------------------------------------------------------------------------
+  FirmwareUploadFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-firmware-upload'
+      Description: Handles POST /firmware/upload (OTA firmware upload).
+      CodeUri: .
+      Handler: index.handler
+      Events:
+        UploadApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FirmwareApi
+            Path: /firmware/upload
+            Method: post
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Target: node22
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/firmware-upload/index.ts
+        External:
+          - '@aws-sdk/*'
+
+  # Explicit log group with retention (avoids never-expiring auto-created logs).
+  FirmwareUploadLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${FirmwareUploadFunction}'
+      RetentionInDays: !Ref LogRetentionInDays
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: ManagedBy
+          Value: aws-sam
+
+  # -------------------------------------------------------------------------
+  # Lambda: POST /firmware/check
+  # -------------------------------------------------------------------------
+  FirmwareCheckFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-firmware-check'
+      Description: Handles POST /firmware/check (OTA update availability check).
+      CodeUri: .
+      Handler: index.handler
+      Events:
+        CheckApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FirmwareApi
+            Path: /firmware/check
+            Method: post
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Target: node22
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/firmware-check/index.ts
+        External:
+          - '@aws-sdk/*'
+
+  FirmwareCheckLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${FirmwareCheckFunction}'
+      RetentionInDays: !Ref LogRetentionInDays
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: ManagedBy
+          Value: aws-sam
+
+# ---------------------------------------------------------------------------
+# Outputs - consumed by CI/CD, the README and smoke tests.
+# ---------------------------------------------------------------------------
+Outputs:
+  ApiBaseUrl:
+    Description: Base URL of the OTA Firmware REST API.
+    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}'
+    Export:
+      Name: !Sub '${ProjectName}-${Environment}-api-base-url'
+
+  FirmwareUploadEndpoint:
+    Description: Full URL for the firmware upload endpoint.
+    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/firmware/upload'
+
+  FirmwareCheckEndpoint:
+    Description: Full URL for the firmware check endpoint.
+    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/firmware/check'
+
+  FirmwareUploadFunctionArn:
+    Description: ARN of the firmware upload Lambda function.
+    Value: !GetAtt FirmwareUploadFunction.Arn
+
+  FirmwareCheckFunctionArn:
+    Description: ARN of the firmware check Lambda function.
+    Value: !GetAtt FirmwareCheckFunction.Arn
