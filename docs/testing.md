@@ -1,0 +1,177 @@
+# Manual smoke tests
+
+Step-by-step procedure to validate a deployment end-to-end. These are **manual**
+checks — no automated test suite is required for this milestone.
+
+## Prerequisites
+
+- Stack deployed successfully (`sam deploy`).
+- AWS CLI configured with credentials for the target account.
+- `curl` available locally.
+- Stack outputs handy: `ApiBaseUrl`, `ApiKeyId`, `RepositoryBucketName`,
+  `DistributionId`, `DistributionDomainName`.
+
+Retrieve stack outputs:
+
+```bash
+STACK=ota-firmware-service-dev
+aws cloudformation describe-stacks --stack-name "$STACK" \
+  --query 'Stacks[0].Outputs' --output table
+```
+
+Retrieve the API key value:
+
+```bash
+API_KEY_ID=<ApiKeyId from stack output>
+API_KEY=$(aws apigateway get-api-key --api-key "$API_KEY_ID" --include-value \
+  --query 'value' --output text)
+```
+
+Set convenience variables:
+
+```bash
+BASE_URL=<ApiBaseUrl from stack output>
+BUCKET=<RepositoryBucketName from stack output>
+DIST_ID=<DistributionId from stack output>
+CF_DOMAIN=<DistributionDomainName from stack output>
+```
+
+> **Tip:** Use `--http1.1` with `curl` if you encounter intermittent
+> `Missing Authentication Token` responses over HTTP/2.
+
+---
+
+## 1. Create an upload session
+
+```bash
+curl -s --http1.1 -X POST "$BASE_URL/repository/upload" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: $API_KEY" \
+  -d '{
+    "files": [
+      { "path": "stable/dists/stable/InRelease" },
+      { "path": "stable/dists/stable/Release" }
+    ]
+  }' | jq .
+```
+
+**Expected:** HTTP `200` with `publishId`, `expiresInSeconds`, and a presigned
+`uploadUrl` per file.
+
+Save the response and extract values:
+
+```bash
+PUBLISH_ID=$(jq -r '.publishId' upload-response.json)
+INRELEASE_URL=$(jq -r '.files[0].uploadUrl' upload-response.json)
+RELEASE_URL=$(jq -r '.files[1].uploadUrl' upload-response.json)
+```
+
+---
+
+## 2. Upload files via presigned URLs
+
+Upload each file with the exact `Content-Type` from `requiredHeaders`:
+
+```bash
+curl -s -w "\nHTTP %{http_code}\n" --http1.1 -X PUT "$INRELEASE_URL" \
+  -H "Content-Type: text/plain" \
+  --data-binary $'Acquire: stable\n'
+
+curl -s -w "\nHTTP %{http_code}\n" --http1.1 -X PUT "$RELEASE_URL" \
+  -H "Content-Type: text/plain" \
+  --data-binary $'Origin: nebula\nLabel: stable\n'
+```
+
+**Expected:** HTTP `200` for each PUT.
+
+Verify objects exist in staging:
+
+```bash
+aws s3 ls "s3://$BUCKET/staging/$PUBLISH_ID/stable/dists/stable/"
+```
+
+---
+
+## 3. Activate the repository
+
+```bash
+curl -s --http1.1 -X POST "$BASE_URL/repository/activate" \
+  -H "Content-Type: application/json" \
+  -H "x-api-key: $API_KEY" \
+  -d "{\"publishId\": \"$PUBLISH_ID\"}" | jq .
+```
+
+**Expected:** HTTP `200` with `filesPublished` and `invalidationId`.
+
+---
+
+## 4. Verify objects in `current/`
+
+```bash
+aws s3 ls "s3://$BUCKET/current/stable/dists/stable/"
+```
+
+**Expected:** `InRelease` and `Release` objects present under `current/`.
+
+Optional — inspect object content:
+
+```bash
+aws s3 cp "s3://$BUCKET/current/stable/dists/stable/Release" -
+```
+
+---
+
+## 5. Verify CloudFront invalidation
+
+```bash
+INVALIDATION_ID=<invalidationId from activate response>
+aws cloudfront get-invalidation \
+  --distribution-id "$DIST_ID" \
+  --id "$INVALIDATION_ID"
+```
+
+**Expected:** Invalidation status `Completed` (may take 1–3 minutes).
+
+---
+
+## 6. Verify download from CloudFront
+
+The distribution requires signed cookies/URLs (TrustedKeyGroups). In this
+milestone, **unsigned requests are expected to fail** with HTTP `403`.
+
+Confirm the distribution is reachable (expect 403 without credentials):
+
+```bash
+curl -s -w "\nHTTP %{http_code}\n" --http1.1 \
+  "https://$CF_DOMAIN/stable/dists/stable/Release"
+```
+
+**Expected:** HTTP `403` (access denied without signed cookies — device auth is
+the next milestone).
+
+To confirm the origin object is correct, read directly from S3 (step 4) or use a
+signed URL/cookie once device authentication is implemented.
+
+---
+
+## 7. Verify auth session stub (optional)
+
+```bash
+curl -s -w "\nHTTP %{http_code}\n" --http1.1 -X POST "$BASE_URL/auth/session" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+**Expected:** HTTP `501` with `error.code: NOT_IMPLEMENTED`.
+
+---
+
+## Troubleshooting
+
+| Symptom                            | Likely cause                                      |
+| ---------------------------------- | ------------------------------------------------- |
+| `403 Forbidden` on `/repository/*` | Missing or invalid `x-api-key` header             |
+| `400` missing files on activate    | Not all files uploaded to staging before activate |
+| `404` on activate                  | Invalid or expired `publishId`                    |
+| S3 PUT `403`                       | Wrong `Content-Type` header on presigned PUT      |
+| CloudFront `403` on download       | Expected — signed cookies not implemented yet     |

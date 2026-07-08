@@ -8,7 +8,7 @@
 This project is delivered as a professional, self-contained artifact. The same
 infrastructure template will later be handed to the customer to deploy in their
 own AWS account. Future engineers (ours and the customer's) need to understand
-*why* the architecture looks the way it does, not just *what* it is.
+_why_ the architecture looks the way it does, not just _what_ it is.
 
 ## Decision
 

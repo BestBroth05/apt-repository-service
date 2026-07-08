@@ -1,25 +1,24 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult, Context } from 'aws-lambda';
-import { firmwareService } from '../../services/firmware/firmware.service';
+import { accessService } from '../../services/access/access.service';
 import { parseJsonBody } from '../../shared/http/request';
 import { ok, toErrorResponse } from '../../shared/http/response';
 import { logger } from '../../shared/logging/logger';
 
 /**
- * POST /firmware/upload
+ * POST /auth/session
  *
- * Thin adapter: it only parses the HTTP request, delegates to the domain service
- * and formats the response. No business logic lives in the handler.
+ * Placeholder for device authentication. Returns 501 until the next milestone.
  */
 export const handler = async (
   event: APIGatewayProxyEvent,
   context: Context,
 ): Promise<APIGatewayProxyResult> => {
-  const log = logger.child({ handler: 'firmware-upload', requestId: context.awsRequestId });
+  const log = logger.child({ handler: 'auth-session', requestId: context.awsRequestId });
 
   try {
-    log.info('Received firmware upload request');
+    log.info('Received auth session request');
     const request = parseJsonBody(event);
-    const result = await firmwareService.prepareUpload(request);
+    const result = await accessService.createSession(request);
     return ok(result);
   } catch (error) {
     return toErrorResponse(error);

@@ -1,25 +1,24 @@
 import type { APIGatewayProxyEvent, APIGatewayProxyResult, Context } from 'aws-lambda';
-import { firmwareService } from '../../services/firmware/firmware.service';
+import { repositoryService } from '../../services/repository/repository.service';
 import { parseJsonBody } from '../../shared/http/request';
 import { ok, toErrorResponse } from '../../shared/http/response';
 import { logger } from '../../shared/logging/logger';
 
 /**
- * POST /firmware/check
+ * POST /repository/upload
  *
- * Thin adapter: it only parses the HTTP request, delegates to the domain service
- * and formats the response. No business logic lives in the handler.
+ * Returns presigned S3 PUT URLs for uploading an APT repository tree to staging.
  */
 export const handler = async (
   event: APIGatewayProxyEvent,
   context: Context,
 ): Promise<APIGatewayProxyResult> => {
-  const log = logger.child({ handler: 'firmware-check', requestId: context.awsRequestId });
+  const log = logger.child({ handler: 'repository-upload', requestId: context.awsRequestId });
 
   try {
-    log.info('Received firmware check request');
+    log.info('Received repository upload request');
     const request = parseJsonBody(event);
-    const result = await firmwareService.checkForUpdate(request);
+    const result = await repositoryService.createUploadSession(request);
     return ok(result);
   } catch (error) {
     return toErrorResponse(error);

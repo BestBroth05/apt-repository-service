@@ -1,13 +1,9 @@
 # Integrations layer (AWS adapters)
 
-This directory holds **thin adapters around AWS SDK clients**. It is intentionally
-empty for now because the current milestone only provisions API Gateway + Lambda.
-
-## Purpose
-
-Keep every external/AWS dependency isolated behind a small, purpose-built module so
-that the domain services in [`../services`](../services) remain pure, easy to unit
-test (adapters can be mocked/stubbed) and free of AWS SDK details.
+This directory holds **thin adapters around AWS SDK clients**. Every external/AWS
+dependency is isolated behind a small, purpose-built module so the domain
+services in [`../services`](../services) stay pure, easy to unit test (adapters
+are mocked) and free of AWS SDK details.
 
 ## Dependency direction
 
@@ -15,20 +11,19 @@ test (adapters can be mocked/stubbed) and free of AWS SDK details.
 handlers  ->  services  ->  integrations  ->  AWS SDK / AWS APIs
 ```
 
-Services depend on integration interfaces, never the other way around.
+Services depend on integration functions, never the other way around.
 
-## Planned adapters (future milestones)
+## Adapters
 
-| Adapter                | Responsibility                                              |
-| ---------------------- | ----------------------------------------------------------- |
-| `s3/firmware-storage`  | Upload/download firmware objects, generate presigned URLs.  |
-| `cloudfront/signer`    | Create CloudFront signed URLs/cookies for firmware delivery.|
-| `secrets/secrets-provider` | Fetch and cache secrets (e.g. signing keys) from Secrets Manager. |
+| Adapter                    | Responsibility                                                 |
+| -------------------------- | -------------------------------------------------------------- |
+| `s3/repo-storage`          | Presign staging uploads, head/exists, copy, list, session JSON |
+| `cloudfront/invalidation`  | Create CloudFront cache invalidations after activation         |
+| `secrets/secrets-provider` | Fetch and cache secrets from Secrets Manager (future auth)     |
 
 ## Conventions
 
-- One folder per AWS service; one class/module per responsibility.
+- One folder per AWS service; one module per responsibility.
 - Instantiate AWS SDK v3 clients once per module (reused across warm invocations).
-- Do not put business rules here; only I/O and mapping to/from domain types.
-- The AWS SDK is provided by the Lambda runtime and marked `External` in the esbuild
-  build (see `template.yaml`), so it must not be bundled.
+- No business rules here; only I/O and mapping to/from domain types.
+- SDK packages are bundled by esbuild. See `docs/adr/0002`.
