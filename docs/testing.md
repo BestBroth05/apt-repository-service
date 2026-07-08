@@ -3,6 +3,13 @@
 Step-by-step procedure to validate a deployment end-to-end. These are **manual**
 checks — no automated test suite is required for this milestone.
 
+For **first-time deployment in a customer account**, start with
+[`docs/handoff/customer-deployment.md`](handoff/customer-deployment.md) (English) or
+[`docs/handoff/es/despliegue-cliente.md`](handoff/es/despliegue-cliente.md) (español).
+For team onboarding (firmware, manufacturing, device flash), see
+[`docs/handoff/firmware-and-device-config.md`](handoff/firmware-and-device-config.md) or
+[`docs/handoff/es/firmware-y-dispositivos.md`](handoff/es/firmware-y-dispositivos.md).
+
 ## Postman (GUI alternative)
 
 A ready-made collection and environment live in [`postman/`](../postman/):
