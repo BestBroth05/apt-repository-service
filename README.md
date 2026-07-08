@@ -22,6 +22,7 @@ in their own AWS account.
 - [API Documentation](#api-documentation)
 - [Diagrams](#diagrams)
 - [Testing](#testing)
+- [Handoff guides](#handoff-guides)
 - [Publishing flow](#publishing-flow)
 - [Prerequisites](#prerequisites)
 - [Getting started](#getting-started)
@@ -60,6 +61,8 @@ For diagrams and ADRs, see [`docs/architecture.md`](docs/architecture.md),
 │   ├── api.md                # Pointer to OpenAPI contract
 │   ├── diagrams/             # Mermaid architecture diagrams
 │   ├── testing.md            # Manual smoke test procedure
+│   ├── handoff/              # Customer deploy + firmware/manufacturing handoff
+│   │   └── es/               # Spanish customer deliverables
 │   ├── openapi/openapi.yaml  # Authoritative API contract (OpenAPI 3.1)
 │   ├── swagger/index.html    # Interactive Swagger UI
 │   └── adr/                  # Architecture Decision Records (0001-0009)
@@ -138,6 +141,24 @@ Device agent for Raspberry Pi: [`examples/device-agent/`](examples/device-agent/
 
 Covers upload session creation, presigned PUT uploads, activation, S3 verification,
 CloudFront invalidation, and expected download behavior.
+
+## Handoff guides
+
+For **customer deployment** and **team onboarding** (firmware + manufacturing):
+
+| Guide | Audience |
+| ----- | -------- |
+| [`docs/handoff/customer-deployment.md`](docs/handoff/customer-deployment.md) | Customer DevOps — deploy in their AWS account (English) |
+| [`docs/handoff/firmware-and-device-config.md`](docs/handoff/firmware-and-device-config.md) | Firmware + manufacturing — secrets, flash vars, checklists (English) |
+
+### Documentación para el cliente (español)
+
+| Guía | Audiencia |
+| ---- | --------- |
+| [`docs/handoff/es/despliegue-cliente.md`](docs/handoff/es/despliegue-cliente.md) | DevOps — despliegue en cuenta AWS |
+| [`docs/handoff/es/firmware-y-dispositivos.md`](docs/handoff/es/firmware-y-dispositivos.md) | Firmware + manufactura — entrega y flasheo |
+
+Índice: [`docs/handoff/es/README.md`](docs/handoff/es/README.md)
 
 ## Publishing flow
 

@@ -9,6 +9,9 @@ The **authoritative API contract** for this service is the OpenAPI 3.1 specifica
 | Architecture diagrams | [`docs/diagrams/`](diagrams/)                       |
 | Manual smoke tests    | [`docs/testing.md`](testing.md)                     |
 | Postman collection    | [`postman/`](../postman/)                           |
+| Customer deployment   | [`docs/handoff/customer-deployment.md`](handoff/customer-deployment.md) |
+| Firmware / device cfg | [`docs/handoff/firmware-and-device-config.md`](handoff/firmware-and-device-config.md) |
+| **Entrega al cliente (ES)** | [`docs/handoff/es/README.md`](handoff/es/README.md) |
 
 ## Viewing the documentation locally
 
