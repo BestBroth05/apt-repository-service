@@ -1,37 +1,51 @@
 # Architecture
 
-OTA Firmware Service is an **independent, serverless microservice** that manages
-Over-The-Air (OTA) updates for a Bootloader. It has no dependency on the customer's
-main (Python) backend and is deployed entirely via AWS SAM / CloudFormation.
+Independent, serverless microservice that **hosts and publishes** a private Debian
+APT repository. Devices consume firmware via `apt` through CloudFront; this service
+does not serve binaries or decide which version to install.
+
+## Diagrams
+
+Detailed Mermaid diagrams (render on GitHub):
+
+| Diagram             | File                                                               |
+| ------------------- | ------------------------------------------------------------------ |
+| Publishing flow     | [`diagrams/publishing-flow.md`](diagrams/publishing-flow.md)       |
+| AWS architecture    | [`diagrams/aws-architecture.md`](diagrams/aws-architecture.md)     |
+| Future: device auth | [`diagrams/future-device-auth.md`](diagrams/future-device-auth.md) |
 
 ## AWS topology (current milestone)
 
 ```mermaid
 flowchart LR
-  Client[Client / Device] -->|"POST /firmware/upload"| ApiGw[API Gateway REST]
-  Client -->|"POST /firmware/check"| ApiGw
-  ApiGw --> UploadFn[Lambda FirmwareUpload]
-  ApiGw --> CheckFn[Lambda FirmwareCheck]
-  UploadFn --> Logs[CloudWatch Logs]
-  CheckFn --> Logs
-  UploadFn -.->|traces| XRay[AWS X-Ray]
-  CheckFn -.->|traces| XRay
+  FirmwareTeam[Firmware Team] -->|"POST /repository/upload"| ApiGw[API Gateway REST]
+  FirmwareTeam -->|"POST /repository/activate"| ApiGw
+  Device[Device - future] -->|"POST /auth/session 501"| ApiGw
+  ApiGw --> UploadFn[Lambda RepositoryUpload]
+  ApiGw --> ActivateFn[Lambda RepositoryActivate]
+  ApiGw --> AuthFn[Lambda AuthSession stub]
+  UploadFn -->|presigned PUT| S3[(S3 private bucket)]
+  FirmwareTeam -->|PUT APT tree| S3
+  ActivateFn -->|copy staging to current| S3
+  ActivateFn -->|CreateInvalidation| CF[CloudFront + OAC]
+  Device -->|apt via CloudFront - future| CF
+  CF -->|OAC read current/*| S3
+  KeyGen[Custom Resource KeyPairGenerator] -.->|deploy time| Secrets[Secrets Manager]
+  KeyGen -.->|public key| CF
 ```
 
-Not yet provisioned (future milestones): S3, CloudFront + OAC, CloudFront signed
-URLs, Secrets Manager, custom IAM and authorizers.
+The signing key pair is generated at deploy time (private key → Secrets Manager,
+public key → CloudFront Key Group). It will be used for signed cookies in the next
+milestone. All functions emit CloudWatch Logs and X-Ray traces.
 
 ## Code architecture (layers)
-
-The codebase enforces a one-directional dependency flow. Handlers are thin; all
-logic lives outside them.
 
 ```mermaid
 flowchart TD
   H["handlers/ (Lambda entry points)"] --> S["services/ (business logic)"]
   S --> I["integrations/ (AWS SDK adapters)"]
-  I --> AWS["AWS APIs (S3 / CloudFront / Secrets - future)"]
-  H -.-> Shared["shared/ (http, logging, errors)"]
+  I --> AWS["AWS APIs (S3 / CloudFront / Secrets)"]
+  H -.-> Shared["shared/ (http, logging, errors, repo helpers)"]
   S -.-> Shared
   H -.-> Config["config/"]
   S -.-> Config
@@ -39,58 +53,53 @@ flowchart TD
 
 ### Layer responsibilities
 
-| Layer            | Location             | Responsibility                                                        | May depend on            |
-| ---------------- | -------------------- | --------------------------------------------------------------------- | ------------------------ |
-| Handlers         | `src/handlers`       | Parse/validate the HTTP request, delegate to a service, format output | services, shared, config |
-| Services         | `src/services`       | Business/domain logic. Pure and testable                              | integrations, shared, config |
-| Integrations     | `src/integrations`   | Thin adapters around AWS SDK clients (I/O only)                       | AWS SDK, shared, config  |
-| Shared           | `src/shared`         | Cross-cutting utilities: HTTP responses, logging, errors              | (none internal)          |
-| Config           | `src/config`         | Load/validate configuration from environment variables               | shared (types only)      |
-| Infrastructure   | `template.yaml`      | All AWS resources as Infrastructure as Code                           | -                        |
+| Layer          | Location           | Responsibility                                  | May depend on                |
+| -------------- | ------------------ | ----------------------------------------------- | ---------------------------- |
+| Handlers       | `src/handlers`     | Parse HTTP, delegate to services, format output | services, shared, config     |
+| Services       | `src/services`     | Business logic (upload sessions, activation)    | integrations, shared, config |
+| Integrations   | `src/integrations` | Thin AWS SDK adapters                           | AWS SDK, shared, config      |
+| Shared         | `src/shared`       | HTTP, logging, errors, APT content-type helpers | (none internal)              |
+| Config         | `src/config`       | Environment variables from SAM template         | shared (types only)          |
+| Infrastructure | `template.yaml`    | All AWS resources as IaC                        | -                            |
 
-Rule of thumb: **handlers never import the AWS SDK and never contain business
-logic**; services never read `process.env` directly (they use `config`).
+Rule of thumb: **handlers never import the AWS SDK**; services never read
+`process.env` directly (they use `config`).
 
-## Request flow
+## Publishing flow
 
 ```mermaid
 sequenceDiagram
-  participant C as Client
-  participant G as API Gateway (REST)
-  participant H as Lambda handler
-  participant S as FirmwareService
-  C->>G: POST /firmware/{upload|check}
-  G->>H: Proxy event (invoke)
-  H->>H: parseJsonBody(event)
-  H->>S: prepareUpload() / checkForUpdate()
-  S-->>H: example DTO (no business logic yet)
-  H-->>G: HTTP 200 + JSON
-  G-->>C: HTTP 200 + JSON
+  participant FT as Firmware Team
+  participant G as API Gateway
+  participant U as Upload Lambda
+  participant S3 as S3
+  participant A as Activate Lambda
+  participant CF as CloudFront
+  FT->>G: POST /repository/upload (x-api-key)
+  G->>U: invoke
+  U->>S3: write staging/{id}/.session.json
+  U-->>FT: publishId + presigned PUT URLs
+  FT->>S3: PUT each file to staging/{id}/...
+  FT->>G: POST /repository/activate (x-api-key)
+  G->>A: invoke
+  A->>S3: HEAD each expected file
+  A->>S3: copy staging/{id}/* → current/*
+  A->>CF: CreateInvalidation /*
+  A-->>FT: filesPublished + invalidationId
 ```
 
-## Infrastructure as Code principles
+## API contract
 
-- No resource is created manually in the AWS console.
-- The template is **account-agnostic**: no account IDs, ARNs or bucket names are
-  hard-coded. Everything environment-specific is a `Parameter` with a default.
-- Resource names are derived from `${ProjectName}-${Environment}` so multiple
-  environments/accounts never collide.
-- The same `template.yaml` is deployed to the developer account today and delivered
-  to the customer to deploy unchanged.
+The **official API contract** is the OpenAPI 3.1 specification:
 
-## Roadmap (next milestones)
+- [`docs/openapi/openapi.yaml`](openapi/openapi.yaml)
+- Interactive docs: [`docs/swagger/index.html`](swagger/index.html)
 
-1. **S3** firmware bucket (private, versioned, encrypted) + lifecycle rules.
-2. **CloudFront + Origin Access Control (OAC)** for firmware delivery.
-3. **CloudFront signed URLs**, Public Keys and Key Groups for authorized downloads.
-4. **Secrets Manager** for signing keys/credentials, with least-privilege IAM.
-5. **AuthN/AuthZ** on the API (authorizer) + API keys/usage plans + AWS WAF.
-6. **CloudWatch alarms/dashboards** and, if needed, AWS Lambda Powertools.
+See also [`docs/api.md`](api.md) and [`docs/testing.md`](testing.md).
 
-Each milestone will be added to `template.yaml` (IaC only) and documented with a new
-ADR under `docs/adr/`.
+## Related decisions
 
-## Decision records
-
-See [`docs/adr/`](./adr) for the rationale behind the key decisions (language and
-bundling, API type, runtime/observability, security and CI/CD).
+- [ADR 0008](adr/0008-apt-repository-hosting.md) — APT hosting pivot
+- [ADR 0005](adr/0005-security-and-cicd.md) — API Key auth for publish endpoints
+- [ADR 0006](adr/0006-signing-keys-custom-resource.md) — Signing keys for cookies
+- [ADR 0007](adr/0007-manifest-events-and-loop-prevention.md) — Superseded

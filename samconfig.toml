@@ -20,7 +20,7 @@ confirm_changeset = true
 resolve_s3 = true
 s3_prefix = "apt-repository-service"
 region = "us-east-1"
-parameter_overrides = "ProjectName=\"apt-repository-service\" Environment=\"dev\" Owner=\"apt-platform-team\" LogLevel=\"info\" LogRetentionInDays=\"30\""
+parameter_overrides = "ProjectName=\"apt-repository-service\" Environment=\"dev\" Owner=\"apt-platform-team\" LogLevel=\"info\" LogRetentionInDays=\"30\" UploadUrlTtlSeconds=\"900\""
 tags = "Project=\"apt-repository-service\" Environment=\"dev\" Owner=\"apt-platform-team\" ManagedBy=\"aws-sam\""
 
 [default.sync.parameters]

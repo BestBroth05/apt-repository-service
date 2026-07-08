@@ -28,3 +28,9 @@ export class NotFoundError extends AppError {
     super(message, 404, 'NOT_FOUND', details);
   }
 }
+
+export class NotImplementedError extends AppError {
+  constructor(message = 'Not implemented', details?: unknown) {
+    super(message, 501, 'NOT_IMPLEMENTED', details);
+  }
+}

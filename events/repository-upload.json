@@ -1,0 +1,21 @@
+{
+  "resource": "/repository/upload",
+  "path": "/repository/upload",
+  "httpMethod": "POST",
+  "headers": {
+    "Content-Type": "application/json",
+    "x-api-key": "REPLACE_WITH_API_KEY"
+  },
+  "multiValueHeaders": {},
+  "queryStringParameters": null,
+  "multiValueQueryStringParameters": null,
+  "pathParameters": null,
+  "stageVariables": null,
+  "requestContext": {
+    "resourcePath": "/repository/upload",
+    "httpMethod": "POST",
+    "stage": "dev"
+  },
+  "body": "{\"files\":[{\"path\":\"stable/dists/stable/InRelease\"},{\"path\":\"stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb\"}]}",
+  "isBase64Encoded": false
+}

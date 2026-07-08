@@ -1,24 +1,28 @@
-# OTA Firmware Service
+# APT Repository Service
 
-Independent, serverless microservice to manage **Over-The-Air (OTA) Bootloader
-firmware updates**, built with **AWS SAM** and defined entirely as **Infrastructure
-as Code (IaC)**.
+Independent, serverless microservice to **host and publish** a private Debian APT
+repository, built with **AWS SAM** and defined entirely as **Infrastructure as Code
+(IaC)**.
 
 This service is fully decoupled from any main backend: it is deployed on its own via
 a single, account-agnostic CloudFormation/SAM template. The same `template.yaml` is
 used in the developer account today and delivered to the customer to deploy unchanged
 in their own AWS account.
 
-> Status: project skeleton. The API endpoints are wired end to end and return example
-> `HTTP 200` payloads. Business logic and additional AWS resources (S3, CloudFront,
-> Secrets Manager, signed URLs) are intentionally not implemented yet -- see the
-> [Roadmap](#roadmap).
+> Status: the **management plane** is implemented — presigned staging uploads and
+> atomic repository activation with CloudFront invalidation. The **distribution
+> plane** (CloudFront + S3 + OAC) is configured for APT delivery. Device
+> authentication (`POST /auth/session`) is a documented **501 stub** until the next
+> milestone. See [Publishing flow](#publishing-flow) and the [Roadmap](#roadmap).
 
 ## Table of contents
 
 - [Architecture](#architecture)
 - [Project structure](#project-structure)
-- [API](#api)
+- [API Documentation](#api-documentation)
+- [Diagrams](#diagrams)
+- [Testing](#testing)
+- [Publishing flow](#publishing-flow)
 - [Prerequisites](#prerequisites)
 - [Getting started](#getting-started)
 - [Local development](#local-development)
@@ -30,13 +34,21 @@ in their own AWS account.
 
 ## Architecture
 
-Two REST endpoints are backed by two independent Lambda functions. The code follows a
-strict layered architecture (`handlers -> services -> integrations`, with `shared` and
-`config` as cross-cutting concerns). Handlers are thin and contain no business logic.
+Three REST endpoints form the **management plane**:
 
-For diagrams, layer responsibilities and the rationale behind every major decision,
-see [`docs/architecture.md`](docs/architecture.md) and the ADRs in
-[`docs/adr/`](docs/adr).
+- `POST /repository/upload` — presigned S3 PUT URLs for staging (API Key)
+- `POST /repository/activate` — validate, publish to `current/`, invalidate CDN (API Key)
+- `POST /auth/session` — device authentication stub (501, next milestone)
+
+The **distribution plane** is CloudFront + private S3 + OAC. Devices consume the
+APT repository through CloudFront (not through this API). A deploy-time custom
+resource generates the CloudFront signing key pair for future signed cookies.
+
+The code follows a strict layered architecture (`handlers -> services ->
+integrations`, with `shared` and `config` as cross-cutting concerns).
+
+For diagrams and ADRs, see [`docs/architecture.md`](docs/architecture.md),
+[`docs/diagrams/`](docs/diagrams/), and [`docs/adr/`](docs/adr).
 
 ## Project structure
 
@@ -45,16 +57,24 @@ see [`docs/architecture.md`](docs/architecture.md) and the ADRs in
 ├── .github/workflows/       # CI (validate/build) and Deploy (OIDC, manual) pipelines
 ├── docs/
 │   ├── architecture.md       # Architecture overview and diagrams
-│   └── adr/                  # Architecture Decision Records (0001-0005)
+│   ├── api.md                # Pointer to OpenAPI contract
+│   ├── diagrams/             # Mermaid architecture diagrams
+│   ├── testing.md            # Manual smoke test procedure
+│   ├── openapi/openapi.yaml  # Authoritative API contract (OpenAPI 3.1)
+│   ├── swagger/index.html    # Interactive Swagger UI
+│   └── adr/                  # Architecture Decision Records (0001-0008)
 ├── events/                   # Sample API Gateway events for `sam local invoke`
 ├── src/
 │   ├── handlers/             # Lambda entry points (thin adapters)
-│   │   ├── firmware-upload/
-│   │   └── firmware-check/
-│   ├── services/             # Business/domain logic (placeholder for now)
-│   │   └── firmware/
-│   ├── integrations/         # AWS SDK adapters (S3/CloudFront/Secrets - future)
-│   ├── shared/               # http helpers, structured logger, errors
+│   │   ├── repository-upload/  # POST /repository/upload
+│   │   ├── repository-activate/# POST /repository/activate
+│   │   ├── auth-session/       # POST /auth/session (501 stub)
+│   │   └── keypair-generator/  # CFN custom resource -> signing key pair
+│   ├── services/             # Business/domain logic
+│   │   ├── repository/       # Upload sessions and activation
+│   │   └── access/           # Device auth stub
+│   ├── integrations/         # AWS SDK adapters (s3, cloudfront, secrets)
+│   ├── shared/               # http helpers, logging, errors, APT content-types
 │   └── config/               # Typed configuration from environment variables
 ├── tests/unit/               # Vitest unit tests
 ├── template.yaml             # Infrastructure as Code (SAM/CloudFormation)
@@ -65,133 +85,170 @@ see [`docs/architecture.md`](docs/architecture.md) and the ADRs in
 └── .prettierrc.json
 ```
 
-## API
+## API Documentation
 
-| Method | Path                | Description                          | Auth (current) |
-| ------ | ------------------- | ------------------------------------ | -------------- |
-| POST   | `/firmware/upload`  | Upload / register a firmware build   | None (see below) |
-| POST   | `/firmware/check`   | Check whether an update is available | None (see below) |
+The **authoritative API contract** is the OpenAPI 3.1 specification:
 
-Both currently return `HTTP 200` with an example JSON body. Malformed JSON bodies
-return `HTTP 400`.
+| Resource     | Path                                                     |
+| ------------ | -------------------------------------------------------- |
+| OpenAPI spec | [`docs/openapi/openapi.yaml`](docs/openapi/openapi.yaml) |
+| Swagger UI   | [`docs/swagger/index.html`](docs/swagger/index.html)     |
+
+### View locally
+
+```bash
+npm run docs:serve
+# Open http://localhost:8080/swagger/
+```
+
+Validate the spec:
+
+```bash
+npm run openapi:lint
+```
+
+Quick reference:
+
+| Method | Path                   | Description                            | Auth    |
+| ------ | ---------------------- | -------------------------------------- | ------- |
+| POST   | `/repository/upload`   | Create upload session (presigned URLs) | API Key |
+| POST   | `/repository/activate` | Publish staged tree to live prefix     | API Key |
+| POST   | `/auth/session`        | Device auth (501 — not implemented)    | None    |
+
+See [`docs/api.md`](docs/api.md) for details.
+
+## Diagrams
+
+Mermaid diagrams (auto-render on GitHub):
+
+| Diagram                                                                      | Description                             |
+| ---------------------------------------------------------------------------- | --------------------------------------- |
+| [`docs/diagrams/publishing-flow.md`](docs/diagrams/publishing-flow.md)       | Upload → staging → activate → live      |
+| [`docs/diagrams/aws-architecture.md`](docs/diagrams/aws-architecture.md)     | AWS components and data flow            |
+| [`docs/diagrams/future-device-auth.md`](docs/diagrams/future-device-auth.md) | **Future state** — IoT + signed cookies |
+
+## Testing
+
+Manual smoke test procedure: [`docs/testing.md`](docs/testing.md)
+
+Covers upload session creation, presigned PUT uploads, activation, S3 verification,
+CloudFront invalidation, and expected download behavior.
+
+## Publishing flow
+
+```text
+Firmware Team
+     ↓
+POST /repository/upload  (x-api-key)
+     ↓
+Presigned S3 PUT URLs  →  staging/{publishId}/...
+     ↓
+PUT each file directly to S3
+     ↓
+POST /repository/activate  (x-api-key)
+     ↓
+Validate + copy staging → current + CloudFront invalidation
+     ↓
+Repository live at CloudFront (devices use apt — future milestone)
+```
+
+Key design points:
+
+- **S3 layout:** `staging/{publishId}/...` for in-progress uploads;
+  `current/...` for the live APT tree (CloudFront `OriginPath: /current`).
+- **Firmware team owns signing:** GPG-signed Release/InRelease/Packages are
+  uploaded as-is; this service only hosts and publishes.
+- **Atomic activation:** all staged files are validated before any copy to `current/`.
+- **Private delivery:** bucket blocks public access; CloudFront reads via OAC.
 
 ## Prerequisites
 
 - **Node.js 22.x** (see [`.nvmrc`](.nvmrc); run `nvm use`).
 - **npm 10+**.
-- **AWS SAM CLI** (`sam --version`). Install with `brew install aws-sam-cli` (macOS)
-  or follow the AWS docs.
-- **AWS CLI v2** configured with credentials (`aws configure` or SSO) for deployment.
-- **Docker** (optional) -- only required for `sam local start-api` / `sam local invoke`
-  emulation. It is **not** required to build or deploy.
+- **AWS SAM CLI** (`sam --version`).
+- **AWS CLI v2** configured with credentials for deployment.
+- **Docker** (optional) — only for `sam local start-api` / `sam local invoke`.
 
 ## Getting started
 
 ```bash
-# 1. Use the pinned Node version
-nvm use            # or: nvm install 22
-
-# 2. Install dependencies
-npm ci             # (or `npm install` for a fresh lockfile)
-
-# 3. Quality gate
+nvm use
+npm ci
 npm run typecheck
 npm run lint
 npm test
-
-# 4. Validate and build the infrastructure
-npm run validate   # sam validate --lint
-npm run build      # sam build
+npm run validate
+npm run build
 ```
 
 ## Local development
 
 ```bash
-# Invoke a single function with a sample event
 npm run local:upload
-npm run local:check
-
-# Or emulate the full API locally (requires Docker)
+npm run local:activate
+npm run local:auth
 npm run local:api
-# POST http://127.0.0.1:3000/firmware/check
 ```
 
 ## Deployment
 
-### Developer account (this repository)
-
 ```bash
 sam build
-sam deploy --guided     # first time: creates/updates samconfig.toml
-# subsequent deploys:
-sam deploy
+sam deploy --guided     # first time
+sam deploy              # subsequent deploys
 ```
 
-`sam deploy --guided` will ask for the stack name, region and parameter values, and
-stores them in [`samconfig.toml`](samconfig.toml).
-
-### Customer account (handover)
-
-The customer deploys the **exact same template**, without editing code:
+After deploy, retrieve the API key value:
 
 ```bash
-npm ci
-sam build
-sam deploy --guided
+aws apigateway get-api-key --api-key <ApiKeyId from stack output> --include-value
 ```
 
-They provide their own account/region/parameters during the guided deploy (or via
-their own `samconfig.toml`). Because the template is fully parameterised and contains
-no hard-coded account identifiers, no source changes are required.
-
-After a successful deploy, the API URLs are printed as CloudFormation **Outputs**
-(`ApiBaseUrl`, `FirmwareUploadEndpoint`, `FirmwareCheckEndpoint`).
+Stack outputs include `RepositoryUploadEndpoint`, `RepositoryActivateEndpoint`,
+`RepositoryBucketName`, `DistributionDomainName`, and `ApiKeyId`.
 
 ## Template parameters
 
-| Parameter            | Default               | Description                                            |
-| -------------------- | --------------------- | ------------------------------------------------------ |
-| `ProjectName`        | `apt-repository-service`| Prefix used for resource naming and tags               |
-| `Environment`        | `dev`                 | `dev` \| `staging` \| `prod`; also the API stage name  |
-| `Owner`              | `apt-platform-team`   | `Owner` tag value (team or email) for governance       |
-| `LogLevel`           | `info`                | `debug` \| `info` \| `warn` \| `error`                 |
-| `LogRetentionInDays` | `30`                  | CloudWatch Logs retention for the Lambda log groups    |
-
-Override at deploy time, e.g.:
-
-```bash
-sam deploy --parameter-overrides "Environment=staging LogLevel=debug"
-```
+| Parameter                         | Default                | Description                                   |
+| --------------------------------- | ---------------------- | --------------------------------------------- |
+| `ProjectName`                     | `apt-repository-service` | Resource naming prefix and tags               |
+| `Environment`                     | `dev`                  | `dev` \| `staging` \| `prod`; API stage name  |
+| `Owner`                           | `apt-platform-team`    | `Owner` tag value                             |
+| `LogLevel`                        | `info`                 | Lambda log verbosity                          |
+| `LogRetentionInDays`              | `30`                   | CloudWatch Logs retention                     |
+| `UploadUrlTtlSeconds`             | `900`                  | TTL for presigned staging upload URLs         |
+| `CloudFrontPriceClass`            | `PriceClass_100`       | Edge coverage vs cost                         |
+| `NoncurrentVersionExpirationDays` | `90`                   | Retention for superseded S3 object versions   |
+| `StagingExpirationDays`           | `7`                    | Expiration for incomplete `staging/*` uploads |
 
 ## CI/CD
 
-GitHub Actions structure is included under [`.github/workflows`](.github/workflows):
-
-- **`ci.yml`** (automatic on PRs / non-main pushes): `npm ci`, typecheck, lint, tests,
-  then `sam validate --lint` and `sam build`. Runs without AWS credentials.
-- **`deploy.yml`** (manual `workflow_dispatch`): builds and deploys using **GitHub
-  OIDC** to assume a scoped IAM role -- no long-lived AWS keys are stored. It is
-  intentionally not auto-triggered; enable it after provisioning the OIDC provider and
-  deploy role (see the header comments in the file and [ADR 0005](docs/adr/0005-security-and-cicd.md)).
+- **`ci.yml`** — on push/PR to `main`: typecheck, lint, tests, `sam validate --lint`, `sam build`.
+- **`deploy.yml`** — manual `workflow_dispatch` with GitHub OIDC (see [ADR 0005](docs/adr/0005-security-and-cicd.md)).
 
 ## Security notes
 
-> [!WARNING]
-> `POST /firmware/upload` is currently unauthenticated (agreed scope for this
-> milestone). Do **not** promote this to a non-`dev` environment without adding
-> authentication/authorization. See [ADR 0005](docs/adr/0005-security-and-cicd.md).
-
-- IAM: Lambda roles are auto-generated by SAM with least privilege (logging only for
-  now). Future AWS access will be granted per function via SAM policy templates.
-- Secrets are never committed; `.env*` and key files are git-ignored.
+- **Repository endpoints** require an API key (`x-api-key`) via API Gateway usage plan.
+- **Device auth** is deferred; `/auth/session` returns 501 until the next milestone.
+- IAM: scoped inline policies per function (least privilege).
+- S3: public access blocked, SSE-S3, TLS enforced, OAC-only reads from CloudFront.
+- Signing private key: Secrets Manager only; generated at deploy time by custom resource.
 
 ## Roadmap
 
-1. S3 firmware bucket (private, versioned, encrypted).
-2. CloudFront + Origin Access Control (OAC).
-3. CloudFront signed URLs, Public Keys and Key Groups.
-4. Secrets Manager integration with least-privilege IAM.
-5. API authentication/authorization, API keys/usage plans and AWS WAF.
-6. CloudWatch alarms/dashboards (and AWS Lambda Powertools if needed).
+Delivered (this milestone):
 
-Each item will be delivered as IaC in `template.yaml` and documented with a new ADR.
+- [x] APT repository hosting (S3 `current/` + CloudFront + OAC).
+- [x] Management plane: upload sessions + atomic activation + invalidation.
+- [x] API Key + Usage Plan for publish endpoints.
+- [x] OpenAPI 3.1 contract + Swagger UI.
+- [x] CloudFront signing key pair (for future signed cookies).
+
+Next milestone:
+
+- [ ] AWS IoT Core device identity (fleet provisioning, certificate revocation).
+- [ ] `POST /auth/session` — CloudFront signed cookies.
+- [ ] Lightweight systemd agent on Raspberry Pi (cookie renewal + local apt proxy).
+- [ ] End-to-end smoke test: publish → device auth → apt download.
+
+Each item is delivered as IaC in `template.yaml` and documented with an ADR.

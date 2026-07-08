@@ -1,7 +1,7 @@
 {
   "name": "apt-repository-service",
   "version": "0.1.0",
-  "description": "Independent serverless microservice to manage Over-The-Air (OTA) Bootloader firmware updates. Built with AWS SAM and defined entirely as Infrastructure as Code.",
+  "description": "Independent serverless microservice to host and publish a private Debian APT repository. Built with AWS SAM and defined entirely as Infrastructure as Code.",
   "type": "module",
   "private": true,
   "engines": {
@@ -21,10 +21,17 @@
     "deploy": "sam deploy",
     "deploy:guided": "sam deploy --guided",
     "local:api": "sam local start-api",
-    "local:upload": "sam local invoke FirmwareUploadFunction --event events/firmware-upload.json",
-    "local:check": "sam local invoke FirmwareCheckFunction --event events/firmware-check.json"
+    "local:upload": "sam local invoke RepositoryUploadFunction --event events/repository-upload.json",
+    "local:activate": "sam local invoke RepositoryActivateFunction --event events/repository-activate.json",
+    "local:auth": "sam local invoke AuthSessionFunction --event events/auth-session.json",
+    "openapi:lint": "npx @redocly/cli lint docs/openapi/openapi.yaml",
+    "docs:serve": "npx --yes http-server docs -p 8080 -c-1"
   },
   "dependencies": {
+    "@aws-sdk/client-cloudfront": "^3.1081.0",
+    "@aws-sdk/client-s3": "^3.1081.0",
+    "@aws-sdk/client-secrets-manager": "^3.1081.0",
+    "@aws-sdk/s3-request-presigner": "^3.1081.0",
     "esbuild": "^0.28.1"
   },
   "devDependencies": {

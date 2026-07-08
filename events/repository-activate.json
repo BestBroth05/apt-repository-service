@@ -1,0 +1,21 @@
+{
+  "resource": "/repository/activate",
+  "path": "/repository/activate",
+  "httpMethod": "POST",
+  "headers": {
+    "Content-Type": "application/json",
+    "x-api-key": "REPLACE_WITH_API_KEY"
+  },
+  "multiValueHeaders": {},
+  "queryStringParameters": null,
+  "multiValueQueryStringParameters": null,
+  "pathParameters": null,
+  "stageVariables": null,
+  "requestContext": {
+    "resourcePath": "/repository/activate",
+    "httpMethod": "POST",
+    "stage": "dev"
+  },
+  "body": "{\"publishId\":\"550e8400-e29b-41d4-a716-446655440000\"}",
+  "isBase64Encoded": false
+}
