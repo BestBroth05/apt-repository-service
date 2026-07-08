@@ -8,6 +8,7 @@ The **authoritative API contract** for this service is the OpenAPI 3.1 specifica
 | Swagger UI            | [`docs/swagger/index.html`](swagger/index.html)     |
 | Architecture diagrams | [`docs/diagrams/`](diagrams/)                       |
 | Manual smoke tests    | [`docs/testing.md`](testing.md)                     |
+| Postman collection    | [`postman/`](../postman/)                           |
 
 ## Viewing the documentation locally
 

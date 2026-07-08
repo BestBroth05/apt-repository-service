@@ -62,7 +62,8 @@ For diagrams and ADRs, see [`docs/architecture.md`](docs/architecture.md),
 │   ├── testing.md            # Manual smoke test procedure
 │   ├── openapi/openapi.yaml  # Authoritative API contract (OpenAPI 3.1)
 │   ├── swagger/index.html    # Interactive Swagger UI
-│   └── adr/                  # Architecture Decision Records (0001-0008)
+│   └── adr/                  # Architecture Decision Records (0001-0009)
+├── postman/                  # Postman collection + environment for smoke tests
 ├── events/                   # Sample API Gateway events for `sam local invoke`
 ├── src/
 │   ├── handlers/             # Lambda entry points (thin adapters)
@@ -130,7 +131,8 @@ Mermaid diagrams (auto-render on GitHub):
 
 ## Testing
 
-Manual smoke test procedure: [`docs/testing.md`](docs/testing.md)
+Manual smoke test procedure: [`docs/testing.md`](docs/testing.md)  
+Postman collection: [`postman/`](postman/)
 
 Device agent for Raspberry Pi: [`examples/device-agent/`](examples/device-agent/)
 
