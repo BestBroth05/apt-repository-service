@@ -12,8 +12,8 @@ in their own AWS account.
 > Status: the **management plane** is implemented — presigned staging uploads and
 > atomic repository activation with CloudFront invalidation. The **distribution
 > plane** (CloudFront + S3 + OAC) is configured for APT delivery. Device
-> authentication (`POST /auth/session`) is a documented **501 stub** until the next
-> milestone. See [Publishing flow](#publishing-flow) and the [Roadmap](#roadmap).
+> authentication (`POST /auth/session`) with CloudFront signed cookies and a
+> reference device agent. See [Publishing flow](#publishing-flow) and the [Roadmap](#roadmap).
 
 ## Table of contents
 
@@ -38,7 +38,7 @@ Three REST endpoints form the **management plane**:
 
 - `POST /repository/upload` — presigned S3 PUT URLs for staging (API Key)
 - `POST /repository/activate` — validate, publish to `current/`, invalidate CDN (API Key)
-- `POST /auth/session` — device authentication stub (501, next milestone)
+- `POST /auth/session` — device authentication (IoT certificate → signed cookies)
 
 The **distribution plane** is CloudFront + private S3 + OAC. Devices consume the
 APT repository through CloudFront (not through this API). A deploy-time custom
@@ -68,7 +68,7 @@ For diagrams and ADRs, see [`docs/architecture.md`](docs/architecture.md),
 │   ├── handlers/             # Lambda entry points (thin adapters)
 │   │   ├── repository-upload/  # POST /repository/upload
 │   │   ├── repository-activate/# POST /repository/activate
-│   │   ├── auth-session/       # POST /auth/session (501 stub)
+│   │   ├── auth-session/       # POST /auth/session (IoT → signed cookies)
 │   │   └── keypair-generator/  # CFN custom resource -> signing key pair
 │   ├── services/             # Business/domain logic
 │   │   ├── repository/       # Upload sessions and activation
@@ -109,11 +109,11 @@ npm run openapi:lint
 
 Quick reference:
 
-| Method | Path                   | Description                            | Auth    |
-| ------ | ---------------------- | -------------------------------------- | ------- |
-| POST   | `/repository/upload`   | Create upload session (presigned URLs) | API Key |
-| POST   | `/repository/activate` | Publish staged tree to live prefix     | API Key |
-| POST   | `/auth/session`        | Device auth (501 — not implemented)    | None    |
+| Method | Path                   | Description                             | Auth    |
+| ------ | ---------------------- | --------------------------------------- | ------- |
+| POST   | `/repository/upload`   | Create upload session (presigned URLs)  | API Key |
+| POST   | `/repository/activate` | Publish staged tree to live prefix      | API Key |
+| POST   | `/auth/session`        | Device auth (IoT cert → signed cookies) | None    |
 
 See [`docs/api.md`](docs/api.md) for details.
 
@@ -121,15 +121,18 @@ See [`docs/api.md`](docs/api.md) for details.
 
 Mermaid diagrams (auto-render on GitHub):
 
-| Diagram                                                                      | Description                             |
-| ---------------------------------------------------------------------------- | --------------------------------------- |
-| [`docs/diagrams/publishing-flow.md`](docs/diagrams/publishing-flow.md)       | Upload → staging → activate → live      |
-| [`docs/diagrams/aws-architecture.md`](docs/diagrams/aws-architecture.md)     | AWS components and data flow            |
-| [`docs/diagrams/future-device-auth.md`](docs/diagrams/future-device-auth.md) | **Future state** — IoT + signed cookies |
+| Diagram                                                                      | Description                              |
+| ---------------------------------------------------------------------------- | ---------------------------------------- |
+| [`docs/diagrams/publishing-flow.md`](docs/diagrams/publishing-flow.md)       | Upload → staging → activate → live       |
+| [`docs/diagrams/aws-architecture.md`](docs/diagrams/aws-architecture.md)     | AWS components and data flow             |
+| [`docs/diagrams/device-auth-flow.md`](docs/diagrams/device-auth-flow.md)     | Device auth + signed cookies (current)   |
+| [`docs/diagrams/future-device-auth.md`](docs/diagrams/future-device-auth.md) | Historical planning diagram (superseded) |
 
 ## Testing
 
 Manual smoke test procedure: [`docs/testing.md`](docs/testing.md)
+
+Device agent for Raspberry Pi: [`examples/device-agent/`](examples/device-agent/)
 
 Covers upload session creation, presigned PUT uploads, activation, S3 verification,
 CloudFront invalidation, and expected download behavior.
@@ -220,6 +223,7 @@ Stack outputs include `RepositoryUploadEndpoint`, `RepositoryActivateEndpoint`,
 | `CloudFrontPriceClass`            | `PriceClass_100`       | Edge coverage vs cost                         |
 | `NoncurrentVersionExpirationDays` | `90`                   | Retention for superseded S3 object versions   |
 | `StagingExpirationDays`           | `7`                    | Expiration for incomplete `staging/*` uploads |
+| `SessionCookieTtlSeconds`         | `3600`                 | TTL for CloudFront signed cookies             |
 
 ## CI/CD
 
@@ -229,26 +233,29 @@ Stack outputs include `RepositoryUploadEndpoint`, `RepositoryActivateEndpoint`,
 ## Security notes
 
 - **Repository endpoints** require an API key (`x-api-key`) via API Gateway usage plan.
-- **Device auth** is deferred; `/auth/session` returns 501 until the next milestone.
+- **Device auth** uses IoT certificate validation; `/auth/session` is unauthenticated (consider WAF for production).
 - IAM: scoped inline policies per function (least privilege).
 - S3: public access blocked, SSE-S3, TLS enforced, OAC-only reads from CloudFront.
 - Signing private key: Secrets Manager only; generated at deploy time by custom resource.
 
 ## Roadmap
 
-Delivered (this milestone):
+Delivered:
 
 - [x] APT repository hosting (S3 `current/` + CloudFront + OAC).
 - [x] Management plane: upload sessions + atomic activation + invalidation.
 - [x] API Key + Usage Plan for publish endpoints.
 - [x] OpenAPI 3.1 contract + Swagger UI.
-- [x] CloudFront signing key pair (for future signed cookies).
+- [x] CloudFront signing key pair + signed cookies.
+- [x] AWS IoT Core device identity (policy + fleet provisioning template).
+- [x] `POST /auth/session` — CloudFront signed cookies.
+- [x] Reference device agent (`examples/device-agent/`).
+- [x] E2E smoke tests including revocation (`docs/testing.md`).
 
-Next milestone:
+Future enhancements:
 
-- [ ] AWS IoT Core device identity (fleet provisioning, certificate revocation).
-- [ ] `POST /auth/session` — CloudFront signed cookies.
-- [ ] Lightweight systemd agent on Raspberry Pi (cookie renewal + local apt proxy).
-- [ ] End-to-end smoke test: publish → device auth → apt download.
+- [ ] mTLS or challenge-response for stronger device proof-of-possession.
+- [ ] AWS WAF rate limiting on `/auth/session`.
+- [ ] CloudWatch alarms/dashboards.
 
 Each item is delivered as IaC in `template.yaml` and documented with an ADR.

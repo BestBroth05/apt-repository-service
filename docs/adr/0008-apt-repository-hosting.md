@@ -15,7 +15,7 @@ The initial manifest-driven update-check design was removed. The service must:
 2. **Publish** new repository versions via a management API (presigned staging
    uploads + atomic activation).
 3. **Defer** device authentication to a follow-up milestone (CloudFront signed
-   cookies + AWS IoT Core device identity).
+   cookies + AWS IoT Core device identity). **Implemented** — see ADR 0009.
 
 ## Decision
 
@@ -51,6 +51,6 @@ On `POST /repository/activate`:
 ## Consequences
 
 - Clean separation: firmware team owns signing; this service owns hosting and publish.
-- `/auth/session` is a documented 501 stub until device identity is implemented.
+- `/auth/session` validates IoT certificates and issues signed cookies (ADR 0009).
 - CloudFront signing keys (ADR 0006) are retained for future signed cookies.
 - ADR 0007 (manifest events) is superseded.

@@ -24,11 +24,11 @@ npm run openapi:lint
 
 ## Endpoints (v1.0)
 
-| Method | Path                   | Auth        | Status |
-| ------ | ---------------------- | ----------- | ------ |
-| POST   | `/repository/upload`   | API Key     | Live   |
-| POST   | `/repository/activate` | API Key     | Live   |
-| POST   | `/auth/session`        | None (stub) | 501    |
+| Method | Path                   | Auth                          | Status |
+| ------ | ---------------------- | ----------------------------- | ------ |
+| POST   | `/repository/upload`   | API Key                       | Live   |
+| POST   | `/repository/activate` | API Key                       | Live   |
+| POST   | `/auth/session`        | Device auth (IoT certificate) | Live   |
 
 Device authentication and APT downloads via CloudFront are documented only to the
 extent implemented. Future milestones will extend the spec.

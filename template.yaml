@@ -102,6 +102,15 @@ Parameters:
     Description: >-
       Days after which incomplete staging uploads under staging/* are expired.
 
+  SessionCookieTtlSeconds:
+    Type: Number
+    Default: 3600
+    MinValue: 300
+    MaxValue: 86400
+    Description: >-
+      Time-to-live (seconds) for CloudFront signed cookies returned by
+      POST /auth/session (default 1 hour).
+
 Globals:
   Function:
     Runtime: nodejs22.x
@@ -286,10 +295,29 @@ Resources:
     Properties:
       FunctionName: !Sub '${ProjectName}-${Environment}-auth-session'
       Description: >-
-        Handles POST /auth/session (device authentication stub — 501 until next
-        milestone).
+        Handles POST /auth/session — validates IoT device certificate and returns
+        CloudFront signed cookies for APT repository access.
       CodeUri: .
       Handler: index.handler
+      Environment:
+        Variables:
+          SIGNING_SECRET_ARN: !Ref FirmwareSigningPrivateKeySecret
+          SIGNING_KEY_PAIR_ID: !Ref FirmwareSigningPublicKey
+          DISTRIBUTION_DOMAIN: !GetAtt FirmwareDistribution.DomainName
+          SESSION_COOKIE_TTL: !Ref SessionCookieTtlSeconds
+          DEVICE_IOT_POLICY_NAME: !Sub '${ProjectName}-${Environment}-device-policy'
+      Policies:
+        - Statement:
+            - Sid: ReadSigningPrivateKey
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Ref FirmwareSigningPrivateKeySecret
+            - Sid: ValidateDeviceCertificate
+              Effect: Allow
+              Action:
+                - iot:DescribeCertificate
+                - iot:ListAttachedPolicies
+              Resource: '*'
       Events:
         AuthSessionApi:
           Type: Api
@@ -553,6 +581,87 @@ Resources:
         Items:
           - !Ref FirmwareSigningPublicKey
 
+  DeviceIoTPolicy:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyName: !Sub '${ProjectName}-${Environment}-device-policy'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: iot:Connect
+            Resource: !Sub 'arn:aws:iot:${AWS::Region}:${AWS::AccountId}:client/*'
+
+  FleetProvisioningRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-${Environment}-fleet-prov'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: iot.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: FleetProvisioning
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - iot:CreateThing
+                  - iot:UpdateThing
+                  - iot:RegisterThing
+                  - iot:AttachThingPrincipal
+                  - iot:AttachPolicy
+                  - iot:DescribeCertificate
+                  - iot:UpdateCertificate
+                Resource: '*'
+
+  FleetProvisioningTemplate:
+    Type: AWS::IoT::ProvisioningTemplate
+    Properties:
+      TemplateName: !Sub '${ProjectName}-${Environment}-fp'
+      Description: !Sub 'Fleet provisioning for ${ProjectName}-${Environment} devices'
+      Enabled: true
+      ProvisioningRoleArn: !GetAtt FleetProvisioningRole.Arn
+      TemplateBody: !Sub |
+        {
+          "Parameters": {
+            "SerialNumber": {
+              "Type": "String"
+            }
+          },
+          "Resources": {
+            "thing": {
+              "Type": "AWS::IoT::Thing",
+              "Properties": {
+                "ThingName": {
+                  "Fn::Join": ["", ["device-", {"Ref": "SerialNumber"}]]
+                },
+                "AttributePayload": {
+                  "serialNumber": {"Ref": "SerialNumber"},
+                  "environment": "${Environment}"
+                }
+              }
+            },
+            "certificate": {
+              "Type": "AWS::IoT::Certificate",
+              "Properties": {
+                "CertificateId": {"Ref": "AWS::IoT::Certificate::Id"},
+                "Status": "ACTIVE"
+              }
+            },
+            "policy": {
+              "Type": "AWS::IoT::Policy",
+              "Properties": {
+                "PolicyName": "${ProjectName}-${Environment}-device-policy"
+              }
+            }
+          }
+        }
+
 Outputs:
   ApiBaseUrl:
     Description: Base URL of the repository management REST API.
@@ -569,7 +678,7 @@ Outputs:
     Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/repository/activate'
 
   AuthSessionEndpoint:
-    Description: Full URL for the auth session endpoint (stub).
+    Description: Full URL for the device auth session endpoint.
     Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/auth/session'
 
   ApiKeyId:
@@ -609,3 +718,11 @@ Outputs:
   SigningPublicKeyId:
     Description: CloudFront public key ID used for signed cookies.
     Value: !Ref FirmwareSigningPublicKey
+
+  DeviceIoTPolicyName:
+    Description: IoT policy name attached to authorized device certificates.
+    Value: !Sub '${ProjectName}-${Environment}-device-policy'
+
+  FleetProvisioningTemplateName:
+    Description: IoT fleet provisioning template for manufacturing.
+    Value: !Ref FleetProvisioningTemplate

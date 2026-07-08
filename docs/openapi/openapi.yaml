@@ -18,8 +18,8 @@ info:
 
     | Milestone | Scope |
     | --------- | ----- |
-    | **Current (v1.0)** | Upload sessions, atomic activation, CloudFront invalidation |
-    | **Next** | Device authentication via AWS IoT Core + CloudFront Signed Cookies |
+    | **Current (v1.0)** | Upload sessions, atomic activation, device auth + signed cookies |
+    | **Future** | mTLS / challenge-response, WAF rate limits on `/auth/session` |
 
     ## Publishing flow
 
@@ -39,7 +39,7 @@ info:
     | -------- | ---- |
     | `POST /repository/upload` | API Key (`x-api-key`) |
     | `POST /repository/activate` | API Key (`x-api-key`) |
-    | `POST /auth/session` | None (returns **501** — next milestone) |
+    | `POST /auth/session` | None | Returns **200** with CloudFront signed cookies |
 
     ## Error model
 
@@ -82,9 +82,8 @@ tags:
       tooling or CI pipeline.
   - name: Auth
     description: |
-      **Device Access** — obtain temporary credentials for downloading the APT
-      repository through CloudFront. **Not implemented** in v1.0 (returns 501).
-      Planned for the next milestone with AWS IoT Core device identity.
+      **Device Access** — obtain temporary CloudFront signed cookies using an
+      AWS IoT Core device certificate provisioned at manufacturing.
 
 paths:
   /repository/upload:
@@ -308,47 +307,86 @@ paths:
     post:
       tags:
         - Auth
-      summary: Obtain device access session (not implemented)
+      summary: Obtain CloudFront signed cookies for device access
       description: |
-        **Placeholder for the next milestone.**
+        Validates the device's AWS IoT Core certificate and returns short-lived
+        CloudFront signed cookies for downloading the APT repository.
 
-        This endpoint will authenticate a device using a permanent device identity
-        and return short-lived credentials (CloudFront signed cookies) for
-        downloading the APT repository. It is intentionally unauthenticated in this
-        milestone and always returns **501 Not Implemented**.
+        The device agent (`examples/device-agent/`) calls this endpoint periodically
+        and attaches cookies when proxying `apt` traffic to CloudFront.
 
-        Do not integrate against this endpoint until the next milestone delivers
-        real device authentication.
+        **Revocation:** deactivate the IoT certificate (`INACTIVE`) — subsequent calls
+        return **403 Forbidden**. Existing cookies expire within `SessionCookieTtlSeconds`.
       operationId: createAuthSession
       security: []
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/AuthSessionRequest'
             examples:
-              placeholder:
-                summary: Placeholder request body
-                value: {}
+              device:
+                summary: Device with provisioned IoT certificate
+                value:
+                  certificateId: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       responses:
-        '501':
-          description: |
-            Not implemented — placeholder for next milestone. When implemented,
-            a successful response will match `AuthSessionResponse`.
+        '200':
+          description: Signed cookies issued successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+              examples:
+                success:
+                  value:
+                    cookies:
+                      CloudFront-Policy: eyJTdGF0ZW1lbnQiOlt7...==
+                      CloudFront-Signature: abc123...
+                      CloudFront-Key-Pair-Id: KEXAMPLEKEYPAIR01
+                    expiresAt: '2026-07-08T12:00:00.000Z'
+        '400':
+          description: Validation error (missing or malformed certificateId)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              examples:
+                missingCert:
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      message: Field "certificateId" is required and must be a non-empty string
+        '403':
+          description: Certificate revoked, inactive, or missing required IoT policy
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               examples:
-                notImplemented:
+                revoked:
                   value:
                     error:
-                      code: NOT_IMPLEMENTED
-                      message: >-
-                        Device authentication is not implemented yet. This endpoint
-                        will be replaced with device-identity-based authentication
-                        in the next milestone.
+                      code: FORBIDDEN
+                      message: Device certificate "aaa..." is revoked or inactive
+        '404':
+          description: Certificate not found in IoT Core
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      message: Certificate "aaa..." not found
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalError'
 
 components:
   securitySchemes:
@@ -536,17 +574,22 @@ components:
 
     AuthSessionRequest:
       type: object
-      description: |
-        Placeholder request body for device authentication. The exact schema will
-        be defined in the next milestone when device identity is implemented.
-      additionalProperties: true
-      example: {}
+      description: Device identity for session creation.
+      required:
+        - certificateId
+      properties:
+        certificateId:
+          type: string
+          description: AWS IoT Core certificate ID (64 hex characters) provisioned at manufacturing.
+          minLength: 64
+          maxLength: 64
+          pattern: '^[a-f0-9]{64}$'
+          examples:
+            - aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
     AuthSessionResponse:
       type: object
-      description: |
-        Placeholder response for device authentication. Not returned in this
-        milestone (endpoint returns 501).
+      description: Short-lived CloudFront signed cookies for APT repository download.
       required:
         - cookies
         - expiresAt
@@ -555,8 +598,14 @@ components:
           type: object
           additionalProperties:
             type: string
-          description: CloudFront signed cookies (future milestone)
+          description: |
+            CloudFront signed cookie name/value pairs. The device agent translates
+            these into a `Cookie` header when proxying to CloudFront.
+          example:
+            CloudFront-Policy: eyJTdGF0ZW1lbnQiOlt7...==
+            CloudFront-Signature: abc123...
+            CloudFront-Key-Pair-Id: KEXAMPLEKEYPAIR01
         expiresAt:
           type: string
           format: date-time
-          description: Cookie expiry timestamp (future milestone)
+          description: Cookie expiry timestamp (ISO-8601 UTC)

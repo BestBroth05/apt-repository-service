@@ -68,3 +68,28 @@ export function getUploadUrlTtlSeconds(): number {
 export function getDistributionId(): string {
   return requireEnv('DISTRIBUTION_ID');
 }
+
+/** CloudFront domain name for signed cookie policy scope. */
+export function getDistributionDomain(): string {
+  return requireEnv('DISTRIBUTION_DOMAIN');
+}
+
+/** Secrets Manager ARN holding the CloudFront signing private key. */
+export function getSigningSecretArn(): string {
+  return requireEnv('SIGNING_SECRET_ARN');
+}
+
+/** CloudFront public key ID (key pair ID) for signed cookies. */
+export function getSigningKeyPairId(): string {
+  return requireEnv('SIGNING_KEY_PAIR_ID');
+}
+
+/** TTL (seconds) for CloudFront signed cookies returned by POST /auth/session. */
+export function getSessionCookieTtlSeconds(): number {
+  return requireEnvNumber('SESSION_COOKIE_TTL');
+}
+
+/** Expected IoT policy name attached to authorized device certificates. */
+export function getDeviceIoTPolicyName(): string {
+  return requireEnv('DEVICE_IOT_POLICY_NAME');
+}

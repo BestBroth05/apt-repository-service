@@ -134,44 +134,95 @@ aws cloudfront get-invalidation \
 
 ---
 
-## 6. Verify download from CloudFront
+## 6. Device authentication — obtain signed cookies
 
-The distribution requires signed cookies/URLs (TrustedKeyGroups). In this
-milestone, **unsigned requests are expected to fail** with HTTP `403`.
+Create a test IoT certificate (skip if already provisioned):
 
-Confirm the distribution is reachable (expect 403 without credentials):
+```bash
+POLICY_NAME=<DeviceIoTPolicyName from stack output>
+
+CERT_JSON=$(aws iot create-keys-and-certificate --set-as-active)
+CERT_ID=$(echo "$CERT_JSON" | jq -r '.certificateId')
+CERT_ARN=$(echo "$CERT_JSON" | jq -r '.certificateArn')
+
+aws iot attach-policy --policy-name "$POLICY_NAME" --target "$CERT_ARN"
+echo "Certificate ID: $CERT_ID"
+```
+
+Request a session:
+
+```bash
+curl -s --http1.1 -X POST "$BASE_URL/auth/session" \
+  -H "Content-Type: application/json" \
+  -d "{\"certificateId\": \"$CERT_ID\"}" | tee session.json | jq .
+```
+
+**Expected:** HTTP `200` with `cookies` (CloudFront-Policy, CloudFront-Signature,
+CloudFront-Key-Pair-Id) and `expiresAt`.
+
+Build a Cookie header for curl:
+
+```bash
+COOKIE_HEADER=$(jq -r '.cookies | to_entries | map("\(.key)=\(.value)") | join("; ")' session.json)
+```
+
+---
+
+## 7. Verify download from CloudFront with signed cookies
+
+After publishing a repository (steps 1–5), download via CloudFront:
+
+```bash
+curl -s -w "\nHTTP %{http_code}\n" --http1.1 \
+  -H "Cookie: $COOKIE_HEADER" \
+  "https://$CF_DOMAIN/stable/dists/stable/Release"
+```
+
+**Expected:** HTTP `200` with the Release file content.
+
+Without cookies, the same URL should return **403**:
 
 ```bash
 curl -s -w "\nHTTP %{http_code}\n" --http1.1 \
   "https://$CF_DOMAIN/stable/dists/stable/Release"
 ```
 
-**Expected:** HTTP `403` (access denied without signed cookies — device auth is
-the next milestone).
-
-To confirm the origin object is correct, read directly from S3 (step 4) or use a
-signed URL/cookie once device authentication is implemented.
-
 ---
 
-## 7. Verify auth session stub (optional)
+## 8. Verify certificate revocation
+
+Revoke the test device:
+
+```bash
+aws iot update-certificate --certificate-id "$CERT_ID" --new-status INACTIVE
+```
+
+Request a new session:
 
 ```bash
 curl -s -w "\nHTTP %{http_code}\n" --http1.1 -X POST "$BASE_URL/auth/session" \
   -H "Content-Type: application/json" \
-  -d '{}'
+  -d "{\"certificateId\": \"$CERT_ID\"}"
 ```
 
-**Expected:** HTTP `501` with `error.code: NOT_IMPLEMENTED`.
+**Expected:** HTTP `403` with `error.code: FORBIDDEN`.
+
+Reactivate for further testing:
+
+```bash
+aws iot update-certificate --certificate-id "$CERT_ID" --new-status ACTIVE
+```
 
 ---
 
 ## Troubleshooting
 
-| Symptom                            | Likely cause                                      |
-| ---------------------------------- | ------------------------------------------------- |
-| `403 Forbidden` on `/repository/*` | Missing or invalid `x-api-key` header             |
-| `400` missing files on activate    | Not all files uploaded to staging before activate |
-| `404` on activate                  | Invalid or expired `publishId`                    |
-| S3 PUT `403`                       | Wrong `Content-Type` header on presigned PUT      |
-| CloudFront `403` on download       | Expected — signed cookies not implemented yet     |
+| Symptom                            | Likely cause                                       |
+| ---------------------------------- | -------------------------------------------------- |
+| `403 Forbidden` on `/repository/*` | Missing or invalid `x-api-key` header              |
+| `400` missing files on activate    | Not all files uploaded to staging before activate  |
+| `404` on activate                  | Invalid or expired `publishId`                     |
+| S3 PUT `403`                       | Wrong `Content-Type` header on presigned PUT       |
+| `403` on `/auth/session`           | Certificate inactive/revoked or missing IoT policy |
+| `404` on `/auth/session`           | Unknown `certificateId`                            |
+| CloudFront `403` on download       | Missing or expired signed cookies                  |

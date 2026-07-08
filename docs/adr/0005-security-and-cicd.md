@@ -18,9 +18,10 @@ how CI/CD authenticates to AWS.
 SAM with `CreateUsagePlan: PER_API`). This protects high-impact publish operations
 without introducing a custom authorizer in this milestone.
 
-`POST /auth/session` is intentionally **unauthenticated** in this milestone. It
-returns **501 Not Implemented** and will be replaced by device-identity-based
-authentication (AWS IoT Core + CloudFront signed cookies) in the next milestone.
+`POST /auth/session` validates AWS IoT Core device certificates and returns
+CloudFront signed cookies. It is intentionally **unauthenticated at the API
+Gateway layer** (devices present their IoT `certificateId`). Consider AWS WAF
+rate limiting for production (see ADR 0009).
 
 ### CI/CD uses GitHub OIDC (no long-lived keys)
 

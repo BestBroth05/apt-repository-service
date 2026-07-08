@@ -12,31 +12,37 @@ Detailed Mermaid diagrams (render on GitHub):
 | ------------------- | ------------------------------------------------------------------ |
 | Publishing flow     | [`diagrams/publishing-flow.md`](diagrams/publishing-flow.md)       |
 | AWS architecture    | [`diagrams/aws-architecture.md`](diagrams/aws-architecture.md)     |
+| Device auth flow    | [`diagrams/device-auth-flow.md`](diagrams/device-auth-flow.md)     |
 | Future: device auth | [`diagrams/future-device-auth.md`](diagrams/future-device-auth.md) |
 
-## AWS topology (current milestone)
+## AWS topology
 
 ```mermaid
 flowchart LR
   FirmwareTeam[Firmware Team] -->|"POST /repository/upload"| ApiGw[API Gateway REST]
   FirmwareTeam -->|"POST /repository/activate"| ApiGw
-  Device[Device - future] -->|"POST /auth/session 501"| ApiGw
+  Device[Device] -->|"POST /auth/session"| ApiGw
+  Device -->|apt via local proxy| CF[CloudFront + OAC]
   ApiGw --> UploadFn[Lambda RepositoryUpload]
   ApiGw --> ActivateFn[Lambda RepositoryActivate]
-  ApiGw --> AuthFn[Lambda AuthSession stub]
+  ApiGw --> AuthFn[Lambda AuthSession]
   UploadFn -->|presigned PUT| S3[(S3 private bucket)]
   FirmwareTeam -->|PUT APT tree| S3
   ActivateFn -->|copy staging to current| S3
-  ActivateFn -->|CreateInvalidation| CF[CloudFront + OAC]
-  Device -->|apt via CloudFront - future| CF
+  ActivateFn -->|CreateInvalidation| CF
+  AuthFn -->|DescribeCertificate| IoT[AWS IoT Core]
+  AuthFn -->|GetSecretValue| Secrets[Secrets Manager]
+  AuthFn -->|signed cookies| Device
   CF -->|OAC read current/*| S3
-  KeyGen[Custom Resource KeyPairGenerator] -.->|deploy time| Secrets[Secrets Manager]
+  KeyGen[Custom Resource KeyPairGenerator] -.->|deploy time| Secrets
   KeyGen -.->|public key| CF
+  Mfg[Manufacturing] -.->|fleet provisioning| IoT
 ```
 
 The signing key pair is generated at deploy time (private key → Secrets Manager,
-public key → CloudFront Key Group). It will be used for signed cookies in the next
-milestone. All functions emit CloudWatch Logs and X-Ray traces.
+public key → CloudFront Key Group). Devices obtain short-lived signed cookies via
+`/auth/session` after IoT certificate validation. All functions emit CloudWatch Logs
+and X-Ray traces.
 
 ## Code architecture (layers)
 
@@ -102,4 +108,4 @@ See also [`docs/api.md`](api.md) and [`docs/testing.md`](testing.md).
 - [ADR 0008](adr/0008-apt-repository-hosting.md) — APT hosting pivot
 - [ADR 0005](adr/0005-security-and-cicd.md) — API Key auth for publish endpoints
 - [ADR 0006](adr/0006-signing-keys-custom-resource.md) — Signing keys for cookies
-- [ADR 0007](adr/0007-manifest-events-and-loop-prevention.md) — Superseded
+- [ADR 0009](adr/0009-device-authentication.md) — IoT Core + signed cookies
