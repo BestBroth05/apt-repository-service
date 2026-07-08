@@ -3,7 +3,23 @@
 Step-by-step procedure to validate a deployment end-to-end. These are **manual**
 checks — no automated test suite is required for this milestone.
 
-## Prerequisites
+## Postman (GUI alternative)
+
+A ready-made collection and environment live in [`postman/`](../postman/):
+
+| File | Import into Postman |
+| ---- | ------------------- |
+| [`postman/apt-repository-service.postman_collection.json`](../postman/apt-repository-service.postman_collection.json) | Requests, scripts, collection description |
+| [`postman/ota-dev.postman_environment.json`](../postman/ota-dev.postman_environment.json) | Variables for the `dev` stack |
+
+1. Import both files and select the **OTA dev** environment.
+2. Set `api_key` and `certificate_id` (see Prerequisites below).
+3. Run requests in order: **Publish repository** → **Device access** → **Revocation**.
+
+The collection includes a short **description** visible in Postman (Overview). The
+sections below are the full reference (curl + CLI + troubleshooting).
+
+---
 
 - Stack deployed successfully (`sam deploy`).
 - AWS CLI configured with credentials for the target account.
@@ -141,13 +157,17 @@ Create a test IoT certificate (skip if already provisioned):
 ```bash
 POLICY_NAME=<DeviceIoTPolicyName from stack output>
 
-CERT_JSON=$(aws iot create-keys-and-certificate --set-as-active)
-CERT_ID=$(echo "$CERT_JSON" | jq -r '.certificateId')
-CERT_ARN=$(echo "$CERT_JSON" | jq -r '.certificateArn')
+aws iot create-keys-and-certificate --set-as-active --output json > /tmp/iot-cert.json
+CERT_ID=$(python3 -c "import json; print(json.load(open('/tmp/iot-cert.json'))['certificateId'])")
+CERT_ARN=$(python3 -c "import json; print(json.load(open('/tmp/iot-cert.json'))['certificateArn'])")
 
 aws iot attach-policy --policy-name "$POLICY_NAME" --target "$CERT_ARN"
 echo "Certificate ID: $CERT_ID"
 ```
+
+> **Note:** Do not pipe `create-keys-and-certificate` directly to `jq` — the PEM
+> private key in the JSON response breaks `jq` parsing. Save to a file or use
+> `--query certificateId --output text` if you only need the ID.
 
 Request a session:
 
@@ -207,6 +227,9 @@ curl -s -w "\nHTTP %{http_code}\n" --http1.1 -X POST "$BASE_URL/auth/session" \
 
 **Expected:** HTTP `403` with `error.code: FORBIDDEN`.
 
+> **Note:** Cookies issued **before** revocation remain valid until they expire
+> (~`SessionCookieTtlSeconds`, default 1 hour). Revocation blocks **new** sessions only.
+
 Reactivate for further testing:
 
 ```bash
@@ -225,4 +248,5 @@ aws iot update-certificate --certificate-id "$CERT_ID" --new-status ACTIVE
 | S3 PUT `403`                       | Wrong `Content-Type` header on presigned PUT       |
 | `403` on `/auth/session`           | Certificate inactive/revoked or missing IoT policy |
 | `404` on `/auth/session`           | Unknown `certificateId`                            |
-| CloudFront `403` on download       | Missing or expired signed cookies                  |
+| CloudFront `403` MissingKey on download | Missing `Cookie` header (Postman: add manually or use `cf_cookie_header`) |
+| CloudFront `403` AccessDenied           | Expired or invalid signed cookies — re-run `/auth/session`                |

@@ -1,0 +1,354 @@
+{
+  "info": {
+    "_postman_id": "402244f4-ec86-40ae-b4ba-2fe65b56ee44",
+    "name": "APT Repository Service",
+    "description": "Manual smoke tests for the APT repository microservice.\n\n## Setup\n\n1. Import `ota-dev.postman_environment.json` and select the **OTA dev** environment.\n2. Set `api_key` (from AWS CLI) and `certificate_id` (IoT test cert).\n3. Run requests **in order** (numbered folders).\n\n## Full guide\n\nSee [`docs/testing.md`](../docs/testing.md) for curl equivalents, IoT certificate creation, and revocation steps.\n\n## Notes\n\n- `/auth/session` does **not** use an API key.\n- S3 PUT URLs expire in ~15 minutes.\n- CloudFront downloads require the `Cookie` header (set automatically after auth session).\n- After revoking a certificate, run **8. Auth session (revoked)** — existing cookies may still work until they expire.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Publish repository",
+      "description": "Upload staging files and activate to `current/`. Requires `api_key`.",
+      "item": [
+        {
+          "name": "1. Upload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Response has publishId and upload URLs\", function () {",
+                  "  pm.expect(body.publishId).to.be.a(\"string\");",
+                  "  pm.expect(body.files).to.have.lengthOf(2);",
+                  "});",
+                  "",
+                  "pm.environment.set(\"publish_id\", body.publishId);",
+                  "pm.environment.set(\"inrelease_upload_url\", body.files[0].uploadUrl);",
+                  "pm.environment.set(\"release_upload_url\", body.files[1].uploadUrl);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"files\": [\n    { \"path\": \"stable/dists/stable/InRelease\" },\n    { \"path\": \"stable/dists/stable/Release\" }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/repository/upload",
+            "description": "Creates an upload session. Saves `publish_id` and presigned PUT URLs to the environment."
+          },
+          "response": []
+        },
+        {
+          "name": "2. PUT InRelease",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "Acquire: stable\n",
+              "options": {
+                "raw": {
+                  "language": "text"
+                }
+              }
+            },
+            "url": "{{inrelease_upload_url}}",
+            "description": "Uploads minimal InRelease metadata to S3 staging via presigned URL."
+          },
+          "response": []
+        },
+        {
+          "name": "3. PUT Release",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "Origin: nebula\nLabel: stable\n",
+              "options": {
+                "raw": {
+                  "language": "text"
+                }
+              }
+            },
+            "url": "{{release_upload_url}}",
+            "description": "Uploads minimal Release metadata to S3 staging via presigned URL."
+          },
+          "response": []
+        },
+        {
+          "name": "4. Activate",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Repository activated\", function () {",
+                  "  pm.expect(body.filesPublished).to.eql(2);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-api-key",
+                "value": "{{api_key}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"publishId\": \"{{publish_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/repository/activate",
+            "description": "Copies staging to `current/` and invalidates CloudFront cache."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Device access",
+      "description": "Obtain signed cookies and download from CloudFront. Requires `certificate_id` (IoT test cert).",
+      "item": [
+        {
+          "name": "5. Auth session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "const c = body.cookies;",
+                  "",
+                  "pm.test(\"Response has cookies\", function () {",
+                  "  pm.expect(c).to.be.an(\"object\");",
+                  "  pm.expect(c[\"CloudFront-Key-Pair-Id\"]).to.be.a(\"string\");",
+                  "  pm.expect(c[\"CloudFront-Policy\"]).to.be.a(\"string\");",
+                  "  pm.expect(c[\"CloudFront-Signature\"]).to.be.a(\"string\");",
+                  "});",
+                  "",
+                  "pm.environment.set(\"cf_key_pair_id\", c[\"CloudFront-Key-Pair-Id\"]);",
+                  "pm.environment.set(\"cf_policy\", c[\"CloudFront-Policy\"]);",
+                  "pm.environment.set(\"cf_signature\", c[\"CloudFront-Signature\"]);",
+                  "pm.environment.set(",
+                  "  \"cf_cookie_header\",",
+                  "  `CloudFront-Key-Pair-Id=${c[\"CloudFront-Key-Pair-Id\"]}; CloudFront-Policy=${c[\"CloudFront-Policy\"]}; CloudFront-Signature=${c[\"CloudFront-Signature\"]}`",
+                  ");"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"certificateId\": \"{{certificate_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/auth/session",
+            "description": "Validates IoT certificate and returns CloudFront signed cookies. **No API key.**"
+          },
+          "response": []
+        },
+        {
+          "name": "6. Download (with cookies)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "{{cf_cookie_header}}"
+              }
+            ],
+            "url": "https://{{cf_domain}}/stable/dists/stable/Release",
+            "description": "Downloads Release file from CloudFront using signed cookies from step 5."
+          },
+          "response": []
+        },
+        {
+          "name": "7. Download (no cookies)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status is 403\", function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "https://{{cf_domain}}/stable/dists/stable/Release",
+            "description": "Negative control — CloudFront should reject unauthenticated requests."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Revocation",
+      "description": "Revoke the certificate via AWS CLI first (see docs/testing.md §8), then run the request below.",
+      "item": [
+        {
+          "name": "8. Auth session (revoked)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"Status is 403\", function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.test(\"FORBIDDEN error code\", function () {",
+                  "  pm.expect(body.error.code).to.eql(\"FORBIDDEN\");",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"certificateId\": \"{{certificate_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{base_url}}/auth/session",
+            "description": "Run **after** revoking the certificate:\n\n```bash\naws iot update-certificate --certificate-id \"$CERT_ID\" --new-status INACTIVE\n```\n\nReactivate with `--new-status ACTIVE` to continue testing."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
