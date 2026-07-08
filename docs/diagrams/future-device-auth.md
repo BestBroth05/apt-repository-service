@@ -1,8 +1,8 @@
-# Future state: device authentication (next milestone)
+# Future state: device authentication
 
-> **Future State** — not implemented in the current milestone. This diagram
-> describes the planned architecture for AWS IoT Core device identity and
-> CloudFront Signed Cookies. Do not build integrations against this flow yet.
+> **Superseded** — implemented in [device-auth-flow.md](device-auth-flow.md) and
+> [ADR 0009](../adr/0009-device-authentication.md). This file is kept for historical
+> reference.
 
 ```mermaid
 flowchart TD

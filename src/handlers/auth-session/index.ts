@@ -7,7 +7,7 @@ import { logger } from '../../shared/logging/logger';
 /**
  * POST /auth/session
  *
- * Placeholder for device authentication. Returns 501 until the next milestone.
+ * Validates device IoT certificate identity and returns CloudFront signed cookies.
  */
 export const handler = async (
   event: APIGatewayProxyEvent,

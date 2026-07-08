@@ -34,3 +34,15 @@ export class NotImplementedError extends AppError {
     super(message, 501, 'NOT_IMPLEMENTED', details);
   }
 }
+
+export class UnauthorizedError extends AppError {
+  constructor(message = 'Unauthorized', details?: unknown) {
+    super(message, 401, 'UNAUTHORIZED', details);
+  }
+}
+
+export class ForbiddenError extends AppError {
+  constructor(message = 'Forbidden', details?: unknown) {
+    super(message, 403, 'FORBIDDEN', details);
+  }
+}

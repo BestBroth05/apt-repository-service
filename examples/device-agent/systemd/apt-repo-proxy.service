@@ -1,0 +1,14 @@
+[Unit]
+Description=APT repository CloudFront proxy (signed cookies)
+After=network-online.target apt-repo-proxy-renew.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/apt-repo-proxy/env
+ExecStart=/usr/local/bin/apt-repo-proxy.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
