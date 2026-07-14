@@ -25,7 +25,9 @@
     "local:activate": "sam local invoke RepositoryActivateFunction --event events/repository-activate.json",
     "local:auth": "sam local invoke AuthSessionFunction --event events/auth-session.json",
     "openapi:lint": "npx @redocly/cli lint docs/openapi/openapi.yaml",
-    "docs:serve": "npx --yes http-server docs -p 8080 -c-1"
+    "openapi:embed": "python3 scripts/embed-openapi.py",
+    "docs:serve": "node docs/swagger-server.cjs",
+    "prebuild": "npm run openapi:embed"
   },
   "dependencies": {
     "@aws-sdk/client-cloudfront": "^3.1081.0",
@@ -42,9 +44,13 @@
     "@types/node": "^26.1.0",
     "@vitest/coverage-v8": "^4.1.10",
     "eslint": "^10.6.0",
+    "express": "^5.2.1",
     "prettier": "^3.9.4",
+    "swagger-ui-dist": "^4.19.1",
+    "swagger-ui-express": "^4.6.3",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.63.0",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "yaml": "^2.9.0"
   }
 }

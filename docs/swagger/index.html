@@ -2,112 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>APT Repository Service API</title>
-    <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
-    <style>
-      html {
-        box-sizing: border-box;
-        overflow-y: scroll;
-      }
-      *,
-      *::before,
-      *::after {
-        box-sizing: inherit;
-      }
-      body {
-        margin: 0;
-        background: #fafafa;
-      }
-      .api-header {
-        background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-        color: #eee;
-        padding: 1.5rem 2rem;
-        border-bottom: 3px solid #e94560;
-      }
-      .api-header-inner {
-        max-width: 1460px;
-        margin: 0 auto;
-        display: flex;
-        align-items: center;
-        gap: 1.25rem;
-      }
-      .api-header img {
-        width: 48px;
-        height: 48px;
-        flex-shrink: 0;
-      }
-      .api-header h1 {
-        margin: 0 0 0.25rem;
-        font-family:
-          system-ui,
-          -apple-system,
-          sans-serif;
-        font-size: 1.5rem;
-        font-weight: 700;
-      }
-      .api-header p {
-        margin: 0;
-        font-family:
-          system-ui,
-          -apple-system,
-          sans-serif;
-        font-size: 0.9rem;
-        opacity: 0.85;
-        max-width: 720px;
-        line-height: 1.5;
-      }
-      .api-header .version {
-        display: inline-block;
-        margin-top: 0.5rem;
-        padding: 0.15rem 0.5rem;
-        background: rgba(233, 69, 96, 0.25);
-        border: 1px solid #e94560;
-        border-radius: 4px;
-        font-size: 0.75rem;
-        font-family: monospace;
-      }
-      #swagger-ui {
-        max-width: 1460px;
-        margin: 0 auto;
-      }
-      .swagger-ui .topbar {
-        display: none;
-      }
-    </style>
+    <link rel="stylesheet" type="text/css" href="https://unpkg.com/swagger-ui-dist@4.19.1/swagger-ui.css" />
+    <link rel="icon" type="image/png" href="https://unpkg.com/swagger-ui-dist@4.19.1/favicon-32x32.png" sizes="32x32" />
   </head>
   <body>
-    <header class="api-header">
-      <div class="api-header-inner">
-        <img src="logo-placeholder.svg" alt="APT Repository Service logo" />
-        <div>
-          <h1>APT Repository Service API</h1>
-          <p>
-            Management-plane REST API for publishing a private Debian APT repository. Contract
-            version <strong>1.0.0</strong> — source of truth:
-            <code>docs/openapi/openapi.yaml</code>
-          </p>
-          <span class="version">OpenAPI 3.1</span>
-        </div>
-      </div>
-    </header>
     <div id="swagger-ui"></div>
-    <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-    <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-standalone-preset.js"></script>
+    <script src="https://unpkg.com/swagger-ui-dist@4.19.1/swagger-ui-bundle.js" charset="UTF-8"></script>
+    <script src="https://unpkg.com/swagger-ui-dist@4.19.1/swagger-ui-standalone-preset.js" charset="UTF-8"></script>
     <script>
       window.onload = function () {
         window.ui = SwaggerUIBundle({
           url: '../openapi/openapi.yaml',
           dom_id: '#swagger-ui',
           deepLinking: true,
-          docExpansion: 'list',
-          defaultModelsExpandDepth: 2,
-          displayRequestDuration: true,
-          filter: true,
-          tagsSorter: 'alpha',
-          operationsSorter: 'alpha',
-          tryItOutEnabled: true,
           presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
+          plugins: [SwaggerUIBundle.plugins.DownloadUrl],
           layout: 'StandaloneLayout',
         });
       };

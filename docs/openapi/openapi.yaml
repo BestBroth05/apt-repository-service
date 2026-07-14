@@ -40,6 +40,13 @@ info:
     | `POST /repository/upload` | API Key (`x-api-key`) |
     | `POST /repository/activate` | API Key (`x-api-key`) |
     | `POST /auth/session` | None | Returns **200** with CloudFront signed cookies |
+    | `GET https://{cfDomain}/{objectKey}` | CloudFront signed cookies (`Cookie` header) |
+
+    ## Download (distribution plane)
+
+    APT files are **not** served by this API. After `/auth/session`, devices download
+    from CloudFront with signed cookies — see `GET /{objectKey}` under the **Download**
+    tag (select the CloudFront server in Swagger).
 
     ## Error model
 
@@ -65,6 +72,12 @@ servers:
       apiId:
         default: example
         description: API Gateway REST API ID
+  - url: https://{cfDomain}
+    description: APT repository delivery (CloudFront) — use with Download operations
+    variables:
+      cfDomain:
+        default: d1p76xcpig8ra.cloudfront.net
+        description: Stack output DistributionDomainName
 
 x-tagGroups:
   - name: Repository Management
@@ -73,6 +86,9 @@ x-tagGroups:
   - name: Device Access
     tags:
       - Auth
+  - name: APT Download
+    tags:
+      - Download
 
 tags:
   - name: Repository
@@ -84,6 +100,11 @@ tags:
     description: |
       **Device Access** — obtain temporary CloudFront signed cookies using an
       AWS IoT Core device certificate provisioned at manufacturing.
+  - name: Download
+    description: |
+      **APT Download** — fetch repository files from CloudFront (not API Gateway).
+      Requires cookies from `POST /auth/session`. In Swagger, select the
+      **CloudFront** server before Try it out.
 
 paths:
   /repository/upload:
@@ -387,6 +408,116 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/InternalError'
+
+  /{objectKey}:
+    get:
+      tags:
+        - Download
+      summary: Download APT repository object via CloudFront
+      description: |
+        Downloads a file from the live APT tree (`current/` in S3) through CloudFront.
+
+        **Not an API Gateway route.** Select the **CloudFront** server in Swagger
+        (or call `https://{DistributionDomainName}/{objectKey}`).
+
+        1. Call `POST /auth/session` to obtain signed cookies.
+        2. Send them in the `Cookie` header.
+        3. Request any relative path that was published (e.g. `Release`,
+           `Packages.gz`, `.deb` under `pool/`).
+
+        Without cookies CloudFront returns **403** (`MissingKey`).
+      operationId: downloadAptObject
+      security: []
+      servers:
+        - url: https://{cfDomain}
+          description: APT repository delivery (CloudFront)
+          variables:
+            cfDomain:
+              default: d1p76xcpig8ra.cloudfront.net
+              description: Stack output DistributionDomainName
+      parameters:
+        - name: objectKey
+          in: path
+          required: true
+          description: |
+            Relative path under the live repository (CloudFront OriginPath is
+            `/current`, so this path is already rooted at the APT tree).
+          schema:
+            type: string
+            minLength: 1
+          examples:
+            release:
+              summary: Release metadata
+              value: stable/dists/stable/Release
+            inRelease:
+              summary: InRelease metadata
+              value: stable/dists/stable/InRelease
+            packages:
+              summary: Packages index
+              value: stable/dists/stable/main/binary-arm64/Packages.gz
+            deb:
+              summary: Firmware package
+              value: stable/pool/main/n/nebula-firmware/nebula_2.2.0_arm64.deb
+        - name: Cookie
+          in: header
+          required: true
+          description: |
+            CloudFront signed cookies from `POST /auth/session`, joined with `; `:
+            `CloudFront-Key-Pair-Id=...; CloudFront-Policy=...; CloudFront-Signature=...`
+          schema:
+            type: string
+          example: >-
+            CloudFront-Key-Pair-Id=K3B0RH7JKDG6AX;
+            CloudFront-Policy=eyJTdGF0ZW1lbnQiOlt7...;
+            CloudFront-Signature=abc123...
+      responses:
+        '200':
+          description: Object body (text metadata or binary `.deb` / `.gz`)
+          content:
+            text/plain:
+              schema:
+                type: string
+                examples:
+                  - |
+                    Origin: nebula
+                    Label: stable
+            application/gzip:
+              schema:
+                type: string
+                format: binary
+            application/vnd.debian.binary-package:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: Missing, expired, or invalid signed cookies
+          content:
+            application/xml:
+              schema:
+                type: string
+              examples:
+                missingKey:
+                  summary: No Cookie header
+                  value: |
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <Error>
+                      <Code>MissingKey</Code>
+                      <Message>Missing Key-Pair-Id query parameter or cookie value</Message>
+                    </Error>
+                accessDenied:
+                  summary: Invalid or expired signature
+                  value: |
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <Error>
+                      <Code>AccessDenied</Code>
+                      <Message>Access denied</Message>
+                    </Error>
+        '404':
+          description: Object not found under the live prefix
 
 components:
   securitySchemes:
