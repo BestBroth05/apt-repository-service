@@ -349,6 +349,52 @@ Resources:
         - Key: ManagedBy
           Value: aws-sam
 
+  SwaggerDocsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-swagger-docs'
+      Description: Serves classic Swagger UI and the OpenAPI YAML (public, no API key).
+      CodeUri: .
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 5
+      Events:
+        SwaggerUi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FirmwareApi
+            Path: /swagger
+            Method: get
+        SwaggerOpenApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FirmwareApi
+            Path: /swagger/openapi.yaml
+            Method: get
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Target: node22
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/swagger/index.ts
+
+  SwaggerDocsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${SwaggerDocsFunction}'
+      RetentionInDays: !Ref LogRetentionInDays
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: ManagedBy
+          Value: aws-sam
+
   FirmwareBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
@@ -680,6 +726,10 @@ Outputs:
   AuthSessionEndpoint:
     Description: Full URL for the device auth session endpoint.
     Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/auth/session'
+
+  SwaggerUiUrl:
+    Description: Public Swagger UI URL (no API key required).
+    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/swagger'
 
   ApiKeyId:
     Description: >-

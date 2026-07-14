@@ -5,7 +5,7 @@ The **authoritative API contract** for this service is the OpenAPI 3.1 specifica
 | Resource              | Path                                                |
 | --------------------- | --------------------------------------------------- |
 | OpenAPI spec          | [`docs/openapi/openapi.yaml`](openapi/openapi.yaml) |
-| Swagger UI            | [`docs/swagger/index.html`](swagger/index.html)     |
+| Swagger UI            | `GET /swagger` (deployed) or `npm run docs:serve` |
 | Architecture diagrams | [`docs/diagrams/`](diagrams/)                       |
 | Manual smoke tests    | [`docs/testing.md`](testing.md)                     |
 | Postman collection    | [`postman/`](../postman/)                           |
@@ -33,9 +33,10 @@ npm run openapi:lint
 | POST   | `/repository/upload`   | API Key                       | Live   |
 | POST   | `/repository/activate` | API Key                       | Live   |
 | POST   | `/auth/session`        | Device auth (IoT certificate) | Live   |
+| GET    | `https://{cf}/{path}`  | CloudFront signed cookies     | Live   |
 
-Device authentication and APT downloads via CloudFront are documented only to the
-extent implemented. Future milestones will extend the spec.
+APT downloads go through **CloudFront**, not API Gateway. Documented in OpenAPI
+under the **Download** tag (`GET /{objectKey}`).
 
 ## Keeping the spec in sync
 

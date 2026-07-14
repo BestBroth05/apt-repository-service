@@ -64,7 +64,9 @@ For diagrams and ADRs, see [`docs/architecture.md`](docs/architecture.md),
 │   ├── handoff/              # Customer deploy + firmware/manufacturing handoff
 │   │   └── es/               # Spanish customer deliverables
 │   ├── openapi/openapi.yaml  # Authoritative API contract (OpenAPI 3.1)
-│   ├── swagger/index.html    # Interactive Swagger UI
+│   ├── swagger.cjs           # Loads OpenAPI YAML (swagger-ui-express)
+│   ├── swagger-server.cjs    # Local Swagger UI server
+│   ├── swagger/index.html    # Static fallback Swagger UI
 │   └── adr/                  # Architecture Decision Records (0001-0009)
 ├── postman/                  # Postman collection + environment for smoke tests
 ├── events/                   # Sample API Gateway events for `sam local invoke`
@@ -96,9 +98,19 @@ The **authoritative API contract** is the OpenAPI 3.1 specification:
 | Resource     | Path                                                     |
 | ------------ | -------------------------------------------------------- |
 | OpenAPI spec | [`docs/openapi/openapi.yaml`](docs/openapi/openapi.yaml) |
-| Swagger UI   | [`docs/swagger/index.html`](docs/swagger/index.html)     |
+| Swagger UI   | `GET /swagger` (public API URL) or `npm run docs:serve` locally |
 
-### View locally
+### View docs
+
+**Deployed (public URL, no API key):**
+
+```text
+https://{apiId}.execute-api.{region}.amazonaws.com/{stage}/swagger
+```
+
+Stack output: `SwaggerUiUrl`
+
+**Local:**
 
 ```bash
 npm run docs:serve
@@ -118,6 +130,7 @@ Quick reference:
 | POST   | `/repository/upload`   | Create upload session (presigned URLs)  | API Key |
 | POST   | `/repository/activate` | Publish staged tree to live prefix      | API Key |
 | POST   | `/auth/session`        | Device auth (IoT cert → signed cookies) | None    |
+| GET    | `https://{cf}/{path}`  | Download APT object via CloudFront      | Cookies |
 
 See [`docs/api.md`](docs/api.md) for details.
 
