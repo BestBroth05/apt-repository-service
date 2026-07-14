@@ -3,7 +3,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['node_modules', '.aws-sam', 'dist', 'coverage'],
+    ignores: ['node_modules', '.aws-sam', 'dist', 'coverage', '**/*.cjs'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
