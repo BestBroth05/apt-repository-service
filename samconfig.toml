@@ -1,0 +1,30 @@
+# AWS SAM CLI configuration.
+# These values are convenience defaults for the DEVELOPER account. The template
+# itself stays account-agnostic; the customer can either run `sam deploy --guided`
+# to generate their own samconfig or override the values below.
+version = 0.1
+
+[default.global.parameters]
+stack_name = "ota-firmware-service-dev"
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.validate.parameters]
+lint = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
+confirm_changeset = true
+resolve_s3 = true
+s3_prefix = "ota-firmware-service"
+region = "us-east-1"
+parameter_overrides = "ProjectName=\"ota-firmware-service\" Environment=\"dev\" Owner=\"ota-platform-team\" LogLevel=\"info\" LogRetentionInDays=\"30\" UploadUrlTtlSeconds=\"900\" SessionCookieTtlSeconds=\"3600\""
+tags = "Project=\"ota-firmware-service\" Environment=\"dev\" Owner=\"ota-platform-team\" ManagedBy=\"aws-sam\""
+
+[default.sync.parameters]
+watch = true
+
+[default.local_start_api.parameters]
+warm_containers = "EAGER"
