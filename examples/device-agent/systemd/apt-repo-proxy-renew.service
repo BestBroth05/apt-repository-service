@@ -1,0 +1,8 @@
+[Unit]
+Description=Renew CloudFront signed cookies for APT repository access
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/apt-repo-proxy/env
+ExecStart=/usr/local/bin/renew-session.sh

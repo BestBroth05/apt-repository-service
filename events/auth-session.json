@@ -1,0 +1,20 @@
+{
+  "resource": "/auth/session",
+  "path": "/auth/session",
+  "httpMethod": "POST",
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "multiValueHeaders": {},
+  "queryStringParameters": null,
+  "multiValueQueryStringParameters": null,
+  "pathParameters": null,
+  "stageVariables": null,
+  "requestContext": {
+    "resourcePath": "/auth/session",
+    "httpMethod": "POST",
+    "stage": "dev"
+  },
+  "body": "{}",
+  "isBase64Encoded": false
+}

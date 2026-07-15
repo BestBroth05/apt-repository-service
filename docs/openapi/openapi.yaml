@@ -1,0 +1,742 @@
+openapi: 3.1.0
+info:
+  title: APT Repository Service API
+  version: 1.0.0
+  summary: Management-plane API for private Debian APT repository hosting
+  contact:
+    name: Platform Team
+    email: apt-platform-team@example.com
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  x-logo:
+    url: ../swagger/logo-placeholder.svg
+    altText: APT Repository Service
+  description: |
+    **APT Repository Service** — management-plane REST API for publishing a private
+    Debian APT repository on Amazon S3, delivered through CloudFront.
+
+    | Milestone | Scope |
+    | --------- | ----- |
+    | **Current (v1.0)** | Upload sessions, atomic activation, device auth + signed cookies |
+    | **Future** | mTLS / challenge-response, WAF rate limits on `/auth/session` |
+
+    ## Publishing flow
+
+    See [`docs/diagrams/publishing-flow.md`](../../diagrams/publishing-flow.md) for the
+    full diagram. Summary:
+
+    1. `POST /repository/upload` → presigned PUT URLs for `staging/{publishId}/`
+    2. Client uploads each file directly to S3
+    3. `POST /repository/activate` → validate, copy to `current/`, invalidate CloudFront
+
+    The firmware team generates and GPG-signs the APT tree offline. This API never
+    serves `.deb` binaries or metadata directly.
+
+    ## Authentication
+
+    | Endpoint | Auth |
+    | -------- | ---- |
+    | `POST /repository/upload` | API Key (`x-api-key`) |
+    | `POST /repository/activate` | API Key (`x-api-key`) |
+    | `POST /auth/session` | None | Returns **200** with CloudFront signed cookies |
+    | `GET https://{cfDomain}/{objectKey}` | CloudFront signed cookies (`Cookie` header) |
+
+    ## Download (distribution plane)
+
+    APT files are **not** served by this API. After `/auth/session`, devices download
+    from CloudFront with signed cookies — see `GET /{objectKey}` under the **Download**
+    tag (select the CloudFront server in Swagger).
+
+    ## Error model
+
+    Lambda errors use `{ "error": { "code", "message", "details?" } }`.
+    API Gateway rate-limit and key errors use `{ "message": "..." }`.
+
+servers:
+  - url: https://{apiId}.execute-api.us-east-1.amazonaws.com/dev
+    description: Development
+    variables:
+      apiId:
+        default: example
+        description: API Gateway REST API ID (stack output `ApiBaseUrl`)
+  - url: https://{apiId}.execute-api.us-east-1.amazonaws.com/staging
+    description: Staging
+    variables:
+      apiId:
+        default: example
+        description: API Gateway REST API ID
+  - url: https://{apiId}.execute-api.us-east-1.amazonaws.com/prod
+    description: Production
+    variables:
+      apiId:
+        default: example
+        description: API Gateway REST API ID
+  - url: https://{cfDomain}
+    description: APT repository delivery (CloudFront) — use with Download operations
+    variables:
+      cfDomain:
+        default: d111111abcdef8.cloudfront.net
+        description: Stack output DistributionDomainName
+
+x-tagGroups:
+  - name: Repository Management
+    tags:
+      - Repository
+  - name: Device Access
+    tags:
+      - Auth
+  - name: APT Download
+    tags:
+      - Download
+
+tags:
+  - name: Repository
+    description: |
+      **Repository Management** — create upload sessions and activate staged APT
+      trees. Both endpoints require an API key. Typical caller: firmware release
+      tooling or CI pipeline.
+  - name: Auth
+    description: |
+      **Device Access** — obtain temporary CloudFront signed cookies using an
+      AWS IoT Core device certificate provisioned at manufacturing.
+  - name: Download
+    description: |
+      **APT Download** — fetch repository files from CloudFront (not API Gateway).
+      Requires cookies from `POST /auth/session`. In Swagger, select the
+      **CloudFront** server before Try it out.
+
+paths:
+  /repository/upload:
+    post:
+      tags:
+        - Repository
+      summary: Create an upload session
+      description: |
+        Accepts the list of relative paths that make up the APT repository tree and
+        returns presigned S3 PUT URLs for uploading each file to
+        `staging/{publishId}/...`. Also writes a `.session.json` manifest under
+        the staging prefix so activation can validate completeness later.
+
+        The client must send the `Content-Type` header exactly as returned in
+        `requiredHeaders` when performing each PUT, or S3 will reject the upload.
+      operationId: createUploadSession
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadRequest'
+            examples:
+              aptTree:
+                summary: Typical APT repository files
+                value:
+                  files:
+                    - path: stable/dists/stable/InRelease
+                    - path: stable/dists/stable/Release
+                    - path: stable/dists/stable/Release.gpg
+                    - path: stable/dists/stable/main/binary-arm64/Packages
+                    - path: stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb
+      responses:
+        '200':
+          description: Upload session created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadResponse'
+              examples:
+                success:
+                  summary: Upload session with presigned URLs
+                  value:
+                    publishId: 550e8400-e29b-41d4-a716-446655440000
+                    expiresInSeconds: 900
+                    files:
+                      - path: stable/dists/stable/InRelease
+                        uploadUrl: https://example-bucket.s3.amazonaws.com/staging/550e8400-e29b-41d4-a716-446655440000/stable/dists/stable/InRelease?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=...
+                        requiredHeaders:
+                          Content-Type: text/plain
+                      - path: stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb
+                        uploadUrl: https://example-bucket.s3.amazonaws.com/staging/550e8400-e29b-41d4-a716-446655440000/stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=...
+                        requiredHeaders:
+                          Content-Type: application/vnd.debian.binary-package
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              examples:
+                missingFiles:
+                  summary: Empty files array
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      message: Field "files" is required and must be a non-empty array
+                duplicatePath:
+                  summary: Duplicate file path
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      message: 'Duplicate file path: "stable/dists/stable/InRelease"'
+                invalidPath:
+                  summary: Invalid path characters
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      message: Field "files[0].path" contains invalid characters
+        '403':
+          description: Missing or invalid API key (returned by API Gateway)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiGatewayError'
+              examples:
+                forbidden:
+                  value:
+                    message: Forbidden
+        '429':
+          description: Usage plan rate or quota exceeded (returned by API Gateway)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiGatewayError'
+              examples:
+                throttled:
+                  value:
+                    message: Too Many Requests
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalError'
+              examples:
+                internal:
+                  value:
+                    error:
+                      code: INTERNAL_ERROR
+                      message: Internal server error
+
+  /repository/activate:
+    post:
+      tags:
+        - Repository
+      summary: Activate a staged repository
+      description: |
+        Reads the `.session.json` for the given `publishId`, verifies that every
+        expected file exists in staging (via HEAD), copies all files from
+        `staging/{publishId}/...` to `current/...` in a safe order (pool and
+        Packages first; Release/InRelease last), and creates a CloudFront cache
+        invalidation so devices see the new metadata promptly.
+      operationId: activateRepository
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivateRequest'
+            examples:
+              activate:
+                summary: Activate a completed upload session
+                value:
+                  publishId: 550e8400-e29b-41d4-a716-446655440000
+      responses:
+        '200':
+          description: Repository activated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivateResponse'
+              examples:
+                success:
+                  value:
+                    publishId: 550e8400-e29b-41d4-a716-446655440000
+                    filesPublished: 12
+                    invalidationId: I2J3K4L5M6N7O8
+        '400':
+          description: Validation error (missing staged files or invalid publishId)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              examples:
+                missingStagedFiles:
+                  summary: Files not yet uploaded to staging
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      message: One or more expected files are missing from staging
+                      details:
+                        missingFiles:
+                          - stable/dists/stable/InRelease
+                invalidPublishId:
+                  summary: Malformed publishId
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      message: Field "publishId" must be a valid UUID
+        '403':
+          description: Missing or invalid API key (returned by API Gateway)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiGatewayError'
+              examples:
+                forbidden:
+                  value:
+                    message: Forbidden
+        '404':
+          description: Upload session not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      message: Upload session "550e8400-e29b-41d4-a716-446655440000" not found
+        '429':
+          description: Usage plan rate or quota exceeded (returned by API Gateway)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiGatewayError'
+              examples:
+                throttled:
+                  value:
+                    message: Too Many Requests
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalError'
+              examples:
+                internal:
+                  value:
+                    error:
+                      code: INTERNAL_ERROR
+                      message: Internal server error
+
+  /auth/session:
+    post:
+      tags:
+        - Auth
+      summary: Obtain CloudFront signed cookies for device access
+      description: |
+        Validates the device's AWS IoT Core certificate and returns short-lived
+        CloudFront signed cookies for downloading the APT repository.
+
+        The device agent (`examples/device-agent/`) calls this endpoint periodically
+        and attaches cookies when proxying `apt` traffic to CloudFront.
+
+        **Revocation:** deactivate the IoT certificate (`INACTIVE`) — subsequent calls
+        return **403 Forbidden**. Existing cookies expire within `SessionCookieTtlSeconds`.
+      operationId: createAuthSession
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthSessionRequest'
+            examples:
+              device:
+                summary: Device with provisioned IoT certificate
+                value:
+                  certificateId: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      responses:
+        '200':
+          description: Signed cookies issued successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+              examples:
+                success:
+                  value:
+                    cookies:
+                      CloudFront-Policy: eyJTdGF0ZW1lbnQiOlt7...==
+                      CloudFront-Signature: abc123...
+                      CloudFront-Key-Pair-Id: KEXAMPLEKEYPAIR01
+                    expiresAt: '2026-07-08T12:00:00.000Z'
+        '400':
+          description: Validation error (missing or malformed certificateId)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              examples:
+                missingCert:
+                  value:
+                    error:
+                      code: VALIDATION_ERROR
+                      message: Field "certificateId" is required and must be a non-empty string
+        '403':
+          description: Certificate revoked, inactive, or missing required IoT policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                revoked:
+                  value:
+                    error:
+                      code: FORBIDDEN
+                      message: Device certificate "aaa..." is revoked or inactive
+        '404':
+          description: Certificate not found in IoT Core
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                notFound:
+                  value:
+                    error:
+                      code: NOT_FOUND
+                      message: Certificate "aaa..." not found
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InternalError'
+
+  /{objectKey}:
+    get:
+      tags:
+        - Download
+      summary: Download APT repository object via CloudFront
+      description: |
+        Downloads a file from the live APT tree (`current/` in S3) through CloudFront.
+
+        **Not an API Gateway route.** Select the **CloudFront** server in Swagger
+        (or call `https://{DistributionDomainName}/{objectKey}`).
+
+        1. Call `POST /auth/session` to obtain signed cookies.
+        2. Send them in the `Cookie` header.
+        3. Request any relative path that was published (e.g. `Release`,
+           `Packages.gz`, `.deb` under `pool/`).
+
+        Without cookies CloudFront returns **403** (`MissingKey`).
+      operationId: downloadAptObject
+      security: []
+      servers:
+        - url: https://{cfDomain}
+          description: APT repository delivery (CloudFront)
+          variables:
+            cfDomain:
+              default: d111111abcdef8.cloudfront.net
+              description: Stack output DistributionDomainName
+      parameters:
+        - name: objectKey
+          in: path
+          required: true
+          description: |
+            Relative path under the live repository (CloudFront OriginPath is
+            `/current`, so this path is already rooted at the APT tree).
+          schema:
+            type: string
+            minLength: 1
+          examples:
+            release:
+              summary: Release metadata
+              value: stable/dists/stable/Release
+            inRelease:
+              summary: InRelease metadata
+              value: stable/dists/stable/InRelease
+            packages:
+              summary: Packages index
+              value: stable/dists/stable/main/binary-arm64/Packages.gz
+            deb:
+              summary: Firmware package
+              value: stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb
+        - name: Cookie
+          in: header
+          required: true
+          description: |
+            CloudFront signed cookies from `POST /auth/session`, joined with `; `:
+            `CloudFront-Key-Pair-Id=...; CloudFront-Policy=...; CloudFront-Signature=...`
+          schema:
+            type: string
+          example: >-
+            CloudFront-Key-Pair-Id=KEXAMPLEKEYPAIR01;
+            CloudFront-Policy=eyJTdGF0ZW1lbnQiOlt7...;
+            CloudFront-Signature=abc123...
+      responses:
+        '200':
+          description: Object body (text metadata or binary `.deb` / `.gz`)
+          content:
+            text/plain:
+              schema:
+                type: string
+                examples:
+                  - |
+                    Origin: Acme Devices
+                    Label: stable
+            application/gzip:
+              schema:
+                type: string
+                format: binary
+            application/vnd.debian.binary-package:
+              schema:
+                type: string
+                format: binary
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: Missing, expired, or invalid signed cookies
+          content:
+            application/xml:
+              schema:
+                type: string
+              examples:
+                missingKey:
+                  summary: No Cookie header
+                  value: |
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <Error>
+                      <Code>MissingKey</Code>
+                      <Message>Missing Key-Pair-Id query parameter or cookie value</Message>
+                    </Error>
+                accessDenied:
+                  summary: Invalid or expired signature
+                  value: |
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <Error>
+                      <Code>AccessDenied</Code>
+                      <Message>Access denied</Message>
+                    </Error>
+        '404':
+          description: Object not found under the live prefix
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: |
+        API key associated with the API Gateway usage plan. Required for all
+        `/repository/*` endpoints. Retrieve the key value from the API Gateway
+        console or via `aws apigateway get-api-key --include-value`.
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code
+              examples:
+                - NOT_FOUND
+                - NOT_IMPLEMENTED
+            message:
+              type: string
+              description: Human-readable explanation
+            details:
+              description: Optional structured details (e.g. missing file list)
+              oneOf:
+                - type: object
+                - type: array
+                - type: 'null'
+
+    ValidationError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+      description: HTTP 400 — request failed validation
+      example:
+        error:
+          code: VALIDATION_ERROR
+          message: Field "files" is required and must be a non-empty array
+
+    InternalError:
+      allOf:
+        - $ref: '#/components/schemas/ErrorResponse'
+      description: HTTP 500 — unexpected server error
+      example:
+        error:
+          code: INTERNAL_ERROR
+          message: Internal server error
+
+    ApiGatewayError:
+      type: object
+      description: Error shape returned directly by API Gateway (not the Lambda error envelope)
+      required:
+        - message
+      properties:
+        message:
+          type: string
+          examples:
+            - Forbidden
+            - Too Many Requests
+
+    UploadFile:
+      type: object
+      required:
+        - path
+      properties:
+        path:
+          type: string
+          description: |
+            Relative path within the APT tree (e.g.
+            `stable/dists/stable/InRelease`). Must not start with `/` or contain
+            `..`.
+          minLength: 1
+          maxLength: 512
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]*$'
+          examples:
+            - stable/dists/stable/InRelease
+            - stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb
+        contentType:
+          type: string
+          description: |
+            Optional Content-Type override. When omitted, inferred from the file
+            extension (`.deb`, `.gz`, `.bz2`, `.gpg`, or `text/plain` default).
+          examples:
+            - text/plain
+            - application/vnd.debian.binary-package
+
+    UploadRequest:
+      type: object
+      description: Request body for `POST /repository/upload`. Lists every relative path in the APT tree to publish.
+      required:
+        - files
+      properties:
+        files:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/UploadFile'
+
+    UploadFileResult:
+      type: object
+      required:
+        - path
+        - uploadUrl
+        - requiredHeaders
+      properties:
+        path:
+          type: string
+          description: Relative path (same as requested)
+        uploadUrl:
+          type: string
+          format: uri
+          description: Presigned S3 PUT URL valid for `expiresInSeconds`
+        requiredHeaders:
+          type: object
+          additionalProperties:
+            type: string
+          description: Headers the client MUST send on the PUT request
+          example:
+            Content-Type: text/plain
+
+    UploadResponse:
+      type: object
+      description: |
+        Upload session created. Use `publishId` when calling activate and upload each
+        file with its matching `uploadUrl` and `requiredHeaders`.
+      required:
+        - publishId
+        - expiresInSeconds
+        - files
+      properties:
+        publishId:
+          type: string
+          format: uuid
+          description: Unique identifier for this upload session
+        expiresInSeconds:
+          type: integer
+          minimum: 60
+          description: TTL of the presigned upload URLs (seconds)
+          examples:
+            - 900
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/UploadFileResult'
+
+    ActivateRequest:
+      type: object
+      description: Request body for `POST /repository/activate`. References a completed upload session.
+      required:
+        - publishId
+      properties:
+        publishId:
+          type: string
+          format: uuid
+          description: Upload session ID returned by POST /repository/upload
+
+    ActivateResponse:
+      type: object
+      description: Repository successfully published to the live `current/` prefix.
+      required:
+        - publishId
+        - filesPublished
+        - invalidationId
+      properties:
+        publishId:
+          type: string
+          format: uuid
+        filesPublished:
+          type: integer
+          minimum: 0
+          description: Number of files copied from staging to current
+        invalidationId:
+          type: string
+          description: CloudFront invalidation ID
+
+    AuthSessionRequest:
+      type: object
+      description: Device identity for session creation.
+      required:
+        - certificateId
+      properties:
+        certificateId:
+          type: string
+          description: AWS IoT Core certificate ID (64 hex characters) provisioned at manufacturing.
+          minLength: 64
+          maxLength: 64
+          pattern: '^[a-f0-9]{64}$'
+          examples:
+            - aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+    AuthSessionResponse:
+      type: object
+      description: Short-lived CloudFront signed cookies for APT repository download.
+      required:
+        - cookies
+        - expiresAt
+      properties:
+        cookies:
+          type: object
+          additionalProperties:
+            type: string
+          description: |
+            CloudFront signed cookie name/value pairs. The device agent translates
+            these into a `Cookie` header when proxying to CloudFront.
+          example:
+            CloudFront-Policy: eyJTdGF0ZW1lbnQiOlt7...==
+            CloudFront-Signature: abc123...
+            CloudFront-Key-Pair-Id: KEXAMPLEKEYPAIR01
+        expiresAt:
+          type: string
+          format: date-time
+          description: Cookie expiry timestamp (ISO-8601 UTC)
