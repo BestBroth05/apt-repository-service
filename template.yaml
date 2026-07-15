@@ -1,0 +1,778 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Description: >-
+  APT Repository Service - Independent serverless microservice to host and
+  publish a private Debian APT repository. Fully defined as Infrastructure as
+  Code (AWS SAM / CloudFormation). Account-agnostic and parameterised for
+  deployment into any AWS account.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: apt-repository-service
+    Description: Logical project name used for resource naming and tagging.
+    AllowedPattern: '^[a-z][a-z0-9-]{2,40}$'
+    ConstraintDescription: Lowercase letters, numbers and hyphens (3-41 chars).
+
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Deployment environment. Also used as the API Gateway stage name.
+
+  Owner:
+    Type: String
+    Default: apt-platform-team
+    Description: >-
+      Owner tag value applied to the stack and taggable resources (team or email).
+      Override to match your organisation's tagging policy.
+    AllowedPattern: '^[A-Za-z0-9._@ -]{2,64}$'
+    ConstraintDescription: 2-64 chars; letters, numbers, spaces and . _ @ - allowed.
+
+  LogLevel:
+    Type: String
+    Default: info
+    AllowedValues:
+      - debug
+      - info
+      - warn
+      - error
+    Description: Log verbosity injected into the Lambda functions.
+
+  LogRetentionInDays:
+    Type: Number
+    Default: 30
+    AllowedValues:
+      - 1
+      - 3
+      - 5
+      - 7
+      - 14
+      - 30
+      - 60
+      - 90
+      - 120
+      - 150
+      - 180
+      - 365
+      - 400
+      - 545
+      - 731
+      - 1096
+      - 1827
+      - 3653
+    Description: CloudWatch Logs retention (days) for the Lambda log groups.
+
+  UploadUrlTtlSeconds:
+    Type: Number
+    Default: 900
+    MinValue: 60
+    MaxValue: 604800
+    Description: >-
+      Time-to-live (seconds) for presigned S3 upload URLs returned by
+      POST /repository/upload (default 15 minutes).
+
+  CloudFrontPriceClass:
+    Type: String
+    Default: PriceClass_100
+    AllowedValues:
+      - PriceClass_100
+      - PriceClass_200
+      - PriceClass_All
+    Description: >-
+      CloudFront price class (edge-location coverage vs cost). PriceClass_100
+      (US, Canada, Europe) is the cheapest and the default.
+
+  NoncurrentVersionExpirationDays:
+    Type: Number
+    Default: 90
+    MinValue: 1
+    Description: >-
+      Days to retain noncurrent (superseded) object versions in S3 before the
+      bucket lifecycle rule expires them.
+
+  StagingExpirationDays:
+    Type: Number
+    Default: 7
+    MinValue: 1
+    Description: >-
+      Days after which incomplete staging uploads under staging/* are expired.
+
+  SessionCookieTtlSeconds:
+    Type: Number
+    Default: 3600
+    MinValue: 300
+    MaxValue: 86400
+    Description: >-
+      Time-to-live (seconds) for CloudFront signed cookies returned by
+      POST /auth/session (default 1 hour).
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures:
+      - arm64
+    MemorySize: 256
+    Timeout: 10
+    Tracing: Active
+    Environment:
+      Variables:
+        ENVIRONMENT: !Ref Environment
+        PROJECT_NAME: !Ref ProjectName
+        LOG_LEVEL: !Ref LogLevel
+        NODE_OPTIONS: --enable-source-maps
+    Tags:
+      Project: !Ref ProjectName
+      Environment: !Ref Environment
+      Owner: !Ref Owner
+      ManagedBy: aws-sam
+  Api:
+    TracingEnabled: true
+
+Resources:
+  FirmwareApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub '${ProjectName}-${Environment}'
+      StageName: !Ref Environment
+      EndpointConfiguration:
+        Type: REGIONAL
+      Tags:
+        Project: !Ref ProjectName
+        Environment: !Ref Environment
+        Owner: !Ref Owner
+        ManagedBy: aws-sam
+
+  FirmwareApiUsagePlan:
+    Type: AWS::ApiGateway::UsagePlan
+    DependsOn: FirmwareApiStage
+    Properties:
+      UsagePlanName: !Sub '${ProjectName}-${Environment}-usage-plan'
+      Description: !Sub 'Usage plan for ${ProjectName}-${Environment} repository management'
+      ApiStages:
+        - ApiId: !Ref FirmwareApi
+          Stage: !Ref Environment
+      Quota:
+        Limit: 10000
+        Period: DAY
+      Throttle:
+        BurstLimit: 100
+        RateLimit: 50
+
+  FirmwareApiKey:
+    Type: AWS::ApiGateway::ApiKey
+    Properties:
+      Name: !Sub '${ProjectName}-${Environment}-api-key'
+      Description: !Sub 'API key for ${ProjectName}-${Environment} repository endpoints'
+      Enabled: true
+
+  FirmwareApiUsagePlanKey:
+    Type: AWS::ApiGateway::UsagePlanKey
+    Properties:
+      KeyId: !Ref FirmwareApiKey
+      KeyType: API_KEY
+      UsagePlanId: !Ref FirmwareApiUsagePlan
+
+  RepositoryUploadFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-repository-upload'
+      Description: Handles POST /repository/upload (presigned staging URLs).
+      CodeUri: .
+      Handler: index.handler
+      Environment:
+        Variables:
+          REPO_BUCKET: !Ref FirmwareBucket
+          UPLOAD_URL_TTL: !Ref UploadUrlTtlSeconds
+      Policies:
+        - Statement:
+            - Sid: PutStagingObjects
+              Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub '${FirmwareBucket.Arn}/staging/*'
+      Events:
+        UploadApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FirmwareApi
+            Path: /repository/upload
+            Method: post
+            Auth:
+              ApiKeyRequired: true
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Target: node22
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/repository-upload/index.ts
+
+  RepositoryUploadLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${RepositoryUploadFunction}'
+      RetentionInDays: !Ref LogRetentionInDays
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: ManagedBy
+          Value: aws-sam
+
+  RepositoryActivateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-repository-activate'
+      Description: Handles POST /repository/activate (publish staging to live).
+      CodeUri: .
+      Handler: index.handler
+      Timeout: 30
+      Environment:
+        Variables:
+          REPO_BUCKET: !Ref FirmwareBucket
+          DISTRIBUTION_ID: !Ref FirmwareDistribution
+      Policies:
+        - Statement:
+            - Sid: ReadWriteRepositoryObjects
+              Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+              Resource:
+                - !Sub '${FirmwareBucket.Arn}/staging/*'
+                - !Sub '${FirmwareBucket.Arn}/current/*'
+            - Sid: ListBucketForSessionLookup
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt FirmwareBucket.Arn
+            - Sid: InvalidateCloudFront
+              Effect: Allow
+              Action: cloudfront:CreateInvalidation
+              Resource: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${FirmwareDistribution}'
+      Events:
+        ActivateApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FirmwareApi
+            Path: /repository/activate
+            Method: post
+            Auth:
+              ApiKeyRequired: true
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Target: node22
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/repository-activate/index.ts
+
+  RepositoryActivateLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${RepositoryActivateFunction}'
+      RetentionInDays: !Ref LogRetentionInDays
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: ManagedBy
+          Value: aws-sam
+
+  AuthSessionFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-auth-session'
+      Description: >-
+        Handles POST /auth/session — validates IoT device certificate and returns
+        CloudFront signed cookies for APT repository access.
+      CodeUri: .
+      Handler: index.handler
+      Environment:
+        Variables:
+          SIGNING_SECRET_ARN: !Ref FirmwareSigningPrivateKeySecret
+          SIGNING_KEY_PAIR_ID: !Ref FirmwareSigningPublicKey
+          DISTRIBUTION_DOMAIN: !GetAtt FirmwareDistribution.DomainName
+          SESSION_COOKIE_TTL: !Ref SessionCookieTtlSeconds
+          DEVICE_IOT_POLICY_NAME: !Sub '${ProjectName}-${Environment}-device-policy'
+      Policies:
+        - Statement:
+            - Sid: ReadSigningPrivateKey
+              Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource: !Ref FirmwareSigningPrivateKeySecret
+            - Sid: ValidateDeviceCertificate
+              Effect: Allow
+              Action:
+                - iot:DescribeCertificate
+                - iot:ListAttachedPolicies
+              Resource: '*'
+      Events:
+        AuthSessionApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FirmwareApi
+            Path: /auth/session
+            Method: post
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Target: node22
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/auth-session/index.ts
+
+  AuthSessionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AuthSessionFunction}'
+      RetentionInDays: !Ref LogRetentionInDays
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: ManagedBy
+          Value: aws-sam
+
+  SwaggerDocsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-swagger-docs'
+      Description: Serves classic Swagger UI and the OpenAPI YAML (public, no API key).
+      CodeUri: .
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 5
+      Events:
+        SwaggerUi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FirmwareApi
+            Path: /swagger
+            Method: get
+        SwaggerOpenApi:
+          Type: Api
+          Properties:
+            RestApiId: !Ref FirmwareApi
+            Path: /swagger/openapi.yaml
+            Method: get
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Target: node22
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/swagger/index.ts
+
+  SwaggerDocsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${SwaggerDocsFunction}'
+      RetentionInDays: !Ref LogRetentionInDays
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: ManagedBy
+          Value: aws-sam
+
+  FirmwareBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub '${ProjectName}-${Environment}-firmware-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-noncurrent-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: !Ref NoncurrentVersionExpirationDays
+          - Id: abort-incomplete-multipart-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+          - Id: expire-staging-uploads
+            Status: Enabled
+            Prefix: staging/
+            ExpirationInDays: !Ref StagingExpirationDays
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: ManagedBy
+          Value: aws-sam
+
+  FirmwareBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FirmwareBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowCloudFrontOACReadOnly
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${FirmwareBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${FirmwareDistribution}'
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt FirmwareBucket.Arn
+              - !Sub '${FirmwareBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+
+  FirmwareOriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub '${ProjectName}-${Environment}-firmware-oac'
+        Description: !Sub 'OAC for the ${ProjectName}-${Environment} APT repository bucket'
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  FirmwareDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: !Sub '${ProjectName}-${Environment} APT repository delivery'
+        PriceClass: !Ref CloudFrontPriceClass
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        Origins:
+          - Id: FirmwareS3Origin
+            DomainName: !GetAtt FirmwareBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt FirmwareOriginAccessControl.Id
+            OriginPath: /current
+            S3OriginConfig:
+              OriginAccessIdentity: ''
+        DefaultCacheBehavior:
+          TargetOriginId: FirmwareS3Origin
+          ViewerProtocolPolicy: https-only
+          AllowedMethods:
+            - GET
+            - HEAD
+          CachedMethods:
+            - GET
+            - HEAD
+          Compress: false
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          TrustedKeyGroups:
+            - !Ref FirmwareSigningKeyGroup
+        CacheBehaviors:
+          - PathPattern: dists/*
+            TargetOriginId: FirmwareS3Origin
+            ViewerProtocolPolicy: https-only
+            AllowedMethods:
+              - GET
+              - HEAD
+            CachedMethods:
+              - GET
+              - HEAD
+            Compress: false
+            CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+            TrustedKeyGroups:
+              - !Ref FirmwareSigningKeyGroup
+          - PathPattern: pool/*
+            TargetOriginId: FirmwareS3Origin
+            ViewerProtocolPolicy: https-only
+            AllowedMethods:
+              - GET
+              - HEAD
+            CachedMethods:
+              - GET
+              - HEAD
+            Compress: false
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+            TrustedKeyGroups:
+              - !Ref FirmwareSigningKeyGroup
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: ManagedBy
+          Value: aws-sam
+
+  FirmwareSigningPrivateKeySecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '${ProjectName}-${Environment}-cf-signing-private-key'
+      Description: >-
+        PEM-encoded RSA private key for CloudFront signed cookies (device access).
+        Populated by the KeyPairGenerator custom resource.
+      SecretString: PENDING_KEYPAIR_GENERATION
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: ManagedBy
+          Value: aws-sam
+
+  KeyPairGeneratorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-keypair-generator'
+      Description: >-
+        CloudFormation custom resource: generates the CloudFront signing RSA key
+        pair (private -> Secrets Manager, public -> returned to the stack).
+      CodeUri: .
+      Handler: index.handler
+      Timeout: 30
+      Policies:
+        - Statement:
+            - Sid: ManageSigningPrivateKeySecret
+              Effect: Allow
+              Action:
+                - secretsmanager:PutSecretValue
+                - secretsmanager:GetSecretValue
+              Resource: !Ref FirmwareSigningPrivateKeySecret
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Target: node22
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/keypair-generator/index.ts
+
+  KeyPairGeneratorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${KeyPairGeneratorFunction}'
+      RetentionInDays: !Ref LogRetentionInDays
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: !Ref Owner
+        - Key: ManagedBy
+          Value: aws-sam
+
+  KeyPairCustomResource:
+    Type: Custom::CloudFrontKeyPair
+    Properties:
+      ServiceToken: !GetAtt KeyPairGeneratorFunction.Arn
+      SecretId: !Ref FirmwareSigningPrivateKeySecret
+
+  FirmwareSigningPublicKey:
+    Type: AWS::CloudFront::PublicKey
+    Properties:
+      PublicKeyConfig:
+        Name: !Sub '${ProjectName}-${Environment}-signing-public-key'
+        CallerReference: !Sub '${ProjectName}-${Environment}-signing-public-key'
+        Comment: !Sub 'Public key for ${ProjectName}-${Environment} signed cookies'
+        EncodedKey: !GetAtt KeyPairCustomResource.PublicKeyPem
+
+  FirmwareSigningKeyGroup:
+    Type: AWS::CloudFront::KeyGroup
+    Properties:
+      KeyGroupConfig:
+        Name: !Sub '${ProjectName}-${Environment}-signing-key-group'
+        Comment: !Sub 'Trusted key group for ${ProjectName}-${Environment} signed cookies'
+        Items:
+          - !Ref FirmwareSigningPublicKey
+
+  DeviceIoTPolicy:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyName: !Sub '${ProjectName}-${Environment}-device-policy'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: iot:Connect
+            Resource: !Sub 'arn:aws:iot:${AWS::Region}:${AWS::AccountId}:client/*'
+
+  FleetProvisioningRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-${Environment}-fleet-prov'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: iot.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: FleetProvisioning
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - iot:CreateThing
+                  - iot:UpdateThing
+                  - iot:RegisterThing
+                  - iot:AttachThingPrincipal
+                  - iot:AttachPolicy
+                  - iot:DescribeCertificate
+                  - iot:UpdateCertificate
+                Resource: '*'
+
+  FleetProvisioningTemplate:
+    Type: AWS::IoT::ProvisioningTemplate
+    Properties:
+      TemplateName: !Sub '${ProjectName}-${Environment}-fp'
+      Description: !Sub 'Fleet provisioning for ${ProjectName}-${Environment} devices'
+      Enabled: true
+      ProvisioningRoleArn: !GetAtt FleetProvisioningRole.Arn
+      TemplateBody: !Sub |
+        {
+          "Parameters": {
+            "SerialNumber": {
+              "Type": "String"
+            }
+          },
+          "Resources": {
+            "thing": {
+              "Type": "AWS::IoT::Thing",
+              "Properties": {
+                "ThingName": {
+                  "Fn::Join": ["", ["device-", {"Ref": "SerialNumber"}]]
+                },
+                "AttributePayload": {
+                  "serialNumber": {"Ref": "SerialNumber"},
+                  "environment": "${Environment}"
+                }
+              }
+            },
+            "certificate": {
+              "Type": "AWS::IoT::Certificate",
+              "Properties": {
+                "CertificateId": {"Ref": "AWS::IoT::Certificate::Id"},
+                "Status": "ACTIVE"
+              }
+            },
+            "policy": {
+              "Type": "AWS::IoT::Policy",
+              "Properties": {
+                "PolicyName": "${ProjectName}-${Environment}-device-policy"
+              }
+            }
+          }
+        }
+
+Outputs:
+  ApiBaseUrl:
+    Description: Base URL of the repository management REST API.
+    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}'
+    Export:
+      Name: !Sub '${ProjectName}-${Environment}-api-base-url'
+
+  RepositoryUploadEndpoint:
+    Description: Full URL for the repository upload endpoint.
+    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/repository/upload'
+
+  RepositoryActivateEndpoint:
+    Description: Full URL for the repository activate endpoint.
+    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/repository/activate'
+
+  AuthSessionEndpoint:
+    Description: Full URL for the device auth session endpoint.
+    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/auth/session'
+
+  SwaggerUiUrl:
+    Description: Public Swagger UI URL (no API key required).
+    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/swagger'
+
+  ApiKeyId:
+    Description: >-
+      API Key ID for /repository/* endpoints. Retrieve the key value from the
+      API Gateway console or via `aws apigateway get-api-key --include-value`.
+    Value: !Ref FirmwareApiKey
+
+  RepositoryUploadFunctionArn:
+    Description: ARN of the repository upload Lambda function.
+    Value: !GetAtt RepositoryUploadFunction.Arn
+
+  RepositoryActivateFunctionArn:
+    Description: ARN of the repository activate Lambda function.
+    Value: !GetAtt RepositoryActivateFunction.Arn
+
+  AuthSessionFunctionArn:
+    Description: ARN of the auth session Lambda function.
+    Value: !GetAtt AuthSessionFunction.Arn
+
+  RepositoryBucketName:
+    Description: Name of the private S3 bucket hosting the APT repository.
+    Value: !Ref FirmwareBucket
+    Export:
+      Name: !Sub '${ProjectName}-${Environment}-repository-bucket'
+
+  DistributionId:
+    Description: CloudFront distribution ID for APT repository delivery.
+    Value: !Ref FirmwareDistribution
+
+  DistributionDomainName:
+    Description: CloudFront domain name for APT repository downloads.
+    Value: !GetAtt FirmwareDistribution.DomainName
+    Export:
+      Name: !Sub '${ProjectName}-${Environment}-cf-domain'
+
+  SigningPublicKeyId:
+    Description: CloudFront public key ID used for signed cookies.
+    Value: !Ref FirmwareSigningPublicKey
+
+  DeviceIoTPolicyName:
+    Description: IoT policy name attached to authorized device certificates.
+    Value: !Sub '${ProjectName}-${Environment}-device-policy'
+
+  FleetProvisioningTemplateName:
+    Description: IoT fleet provisioning template for manufacturing.
+    Value: !Ref FleetProvisioningTemplate
