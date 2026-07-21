@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "402244f4-ec86-40ae-b4ba-2fe65b56ee44",
     "name": "APT Repository Service",
-    "description": "Manual smoke tests for the APT repository microservice.\n\n## Setup\n\n1. Import `ota-dev.postman_environment.json` and select the **OTA dev** environment.\n2. Set `api_key` (from AWS CLI) and `certificate_id` (IoT test cert).\n3. Run requests **in order** (numbered folders).\n\n## Full guide\n\nSee [`docs/testing.md`](../docs/testing.md) for curl equivalents, IoT certificate creation, and revocation steps.\n\n## Notes\n\n- `/auth/session` does **not** use an API key.\n- S3 PUT URLs expire in ~15 minutes.\n- CloudFront downloads require the `Cookie` header (set automatically after auth session).\n- After revoking a certificate, run **8. Auth session (revoked)** — existing cookies may still work until they expire.",
+    "description": "Manual smoke tests for the APT repository microservice.\n\n## Setup\n\n1. Import `apt-dev.postman_environment.json` and select the **APT Repository Service (dev)** environment.\n2. Set `api_key` (from AWS CLI) and `certificate_id` (IoT test cert).\n3. Run requests **in order** (numbered folders).\n\n## Full guide\n\nSee [`docs/testing.md`](../docs/testing.md) for curl equivalents, IoT certificate creation, and revocation steps.\n\n## Notes\n\n- `/auth/session` does **not** use an API key.\n- S3 PUT URLs expire in ~15 minutes.\n- CloudFront downloads require the `Cookie` header (set automatically after auth session).\n- After revoking a certificate, run **8. Auth session (revoked)** — existing cookies may still work until they expire.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [

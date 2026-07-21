@@ -16,6 +16,6 @@
     "httpMethod": "POST",
     "stage": "dev"
   },
-  "body": "{\"files\":[{\"path\":\"stable/dists/stable/InRelease\"},{\"path\":\"stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb\"}]}",
+  "body": "{\"files\":[{\"path\":\"stable/dists/stable/InRelease\"},{\"path\":\"stable/pool/main/d/demo-package/demo-package_1.0.0_arm64.deb\"}]}",
   "isBase64Encoded": false
 }

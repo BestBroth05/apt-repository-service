@@ -1,6 +1,6 @@
 # AWS SAM CLI configuration.
 # These values are convenience defaults for the DEVELOPER account. The template
-# itself stays account-agnostic; the customer can either run `sam deploy --guided`
+# itself stays account-agnostic; operators can either run `sam deploy --guided`
 # to generate their own samconfig or override the values below.
 version = 0.1
 

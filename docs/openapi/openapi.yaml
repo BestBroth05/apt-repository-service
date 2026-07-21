@@ -138,7 +138,7 @@ paths:
                     - path: stable/dists/stable/Release
                     - path: stable/dists/stable/Release.gpg
                     - path: stable/dists/stable/main/binary-arm64/Packages
-                    - path: stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb
+                    - path: stable/pool/main/d/demo-package/demo-package_1.0.0_arm64.deb
       responses:
         '200':
           description: Upload session created successfully
@@ -157,8 +157,8 @@ paths:
                         uploadUrl: https://example-bucket.s3.amazonaws.com/staging/550e8400-e29b-41d4-a716-446655440000/stable/dists/stable/InRelease?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=...
                         requiredHeaders:
                           Content-Type: text/plain
-                      - path: stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb
-                        uploadUrl: https://example-bucket.s3.amazonaws.com/staging/550e8400-e29b-41d4-a716-446655440000/stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=...
+                      - path: stable/pool/main/d/demo-package/demo-package_1.0.0_arm64.deb
+                        uploadUrl: https://example-bucket.s3.amazonaws.com/staging/550e8400-e29b-41d4-a716-446655440000/stable/pool/main/d/demo-package/demo-package_1.0.0_arm64.deb?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=...
                         requiredHeaders:
                           Content-Type: application/vnd.debian.binary-package
         '400':
@@ -457,7 +457,7 @@ paths:
               value: stable/dists/stable/main/binary-arm64/Packages.gz
             deb:
               summary: Firmware package
-              value: stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb
+              value: stable/pool/main/d/demo-package/demo-package_1.0.0_arm64.deb
         - name: Cookie
           in: header
           required: true
@@ -604,7 +604,7 @@ components:
           pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]*$'
           examples:
             - stable/dists/stable/InRelease
-            - stable/pool/main/n/demo-package/demo-package_1.0.0_arm64.deb
+            - stable/pool/main/d/demo-package/demo-package_1.0.0_arm64.deb
         contentType:
           type: string
           description: |

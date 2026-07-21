@@ -15,9 +15,9 @@ A ready-made collection and environment live in [`postman/`](../postman/):
 | File | Import into Postman |
 | ---- | ------------------- |
 | [`postman/apt-repository-service.postman_collection.json`](../postman/apt-repository-service.postman_collection.json) | Requests, scripts, collection description |
-| [`postman/ota-dev.postman_environment.json`](../postman/ota-dev.postman_environment.json) | Variables for the `dev` stack |
+| [`postman/apt-dev.postman_environment.json`](../postman/apt-dev.postman_environment.json) | Variables for the `dev` stack |
 
-1. Import both files and select the **OTA dev** environment.
+1. Import both files and select the **APT Repository Service (dev)** environment.
 2. Set `api_key` and `certificate_id` (see Prerequisites below).
 3. Run requests in order: **Publish repository** → **Device access** → **Revocation**.
 
