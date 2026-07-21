@@ -46,10 +46,8 @@ The proxy forwards to `CLOUDFRONT_DOMAIN` with signed cookies attached.
 
 ## Provisioning
 
-During manufacturing, use AWS IoT fleet provisioning with the stack's
-`FleetProvisioningTemplateName` output. Full handoff checklist (English):
-[`docs/handoff/firmware-and-device-config.md`](../docs/handoff/firmware-and-device-config.md).
-Spanish: [`docs/handoff/es/firmware-y-dispositivos.md`](../docs/handoff/es/firmware-y-dispositivos.md).
+During device setup, use AWS IoT fleet provisioning with the stack's
+`FleetProvisioningTemplateName` output (see stack outputs after `sam deploy`).
 
 The template creates:
 
