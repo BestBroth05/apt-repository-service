@@ -134,7 +134,7 @@ Globals:
     TracingEnabled: true
 
 Resources:
-  FirmwareApi:
+  RepositoryApi:
     Type: AWS::Serverless::Api
     Properties:
       Name: !Sub '${ProjectName}-${Environment}'
@@ -147,14 +147,14 @@ Resources:
         Owner: !Ref Owner
         ManagedBy: aws-sam
 
-  FirmwareApiUsagePlan:
+  RepositoryApiUsagePlan:
     Type: AWS::ApiGateway::UsagePlan
-    DependsOn: FirmwareApiStage
+    DependsOn: RepositoryApiStage
     Properties:
       UsagePlanName: !Sub '${ProjectName}-${Environment}-usage-plan'
       Description: !Sub 'Usage plan for ${ProjectName}-${Environment} repository management'
       ApiStages:
-        - ApiId: !Ref FirmwareApi
+        - ApiId: !Ref RepositoryApi
           Stage: !Ref Environment
       Quota:
         Limit: 10000
@@ -163,19 +163,19 @@ Resources:
         BurstLimit: 100
         RateLimit: 50
 
-  FirmwareApiKey:
+  RepositoryApiKey:
     Type: AWS::ApiGateway::ApiKey
     Properties:
       Name: !Sub '${ProjectName}-${Environment}-api-key'
       Description: !Sub 'API key for ${ProjectName}-${Environment} repository endpoints'
       Enabled: true
 
-  FirmwareApiUsagePlanKey:
+  RepositoryApiUsagePlanKey:
     Type: AWS::ApiGateway::UsagePlanKey
     Properties:
-      KeyId: !Ref FirmwareApiKey
+      KeyId: !Ref RepositoryApiKey
       KeyType: API_KEY
-      UsagePlanId: !Ref FirmwareApiUsagePlan
+      UsagePlanId: !Ref RepositoryApiUsagePlan
 
   RepositoryUploadFunction:
     Type: AWS::Serverless::Function
@@ -186,19 +186,19 @@ Resources:
       Handler: index.handler
       Environment:
         Variables:
-          REPO_BUCKET: !Ref FirmwareBucket
+          REPO_BUCKET: !Ref RepositoryBucket
           UPLOAD_URL_TTL: !Ref UploadUrlTtlSeconds
       Policies:
         - Statement:
             - Sid: PutStagingObjects
               Effect: Allow
               Action: s3:PutObject
-              Resource: !Sub '${FirmwareBucket.Arn}/staging/*'
+              Resource: !Sub '${RepositoryBucket.Arn}/staging/*'
       Events:
         UploadApi:
           Type: Api
           Properties:
-            RestApiId: !Ref FirmwareApi
+            RestApiId: !Ref RepositoryApi
             Path: /repository/upload
             Method: post
             Auth:
@@ -237,8 +237,8 @@ Resources:
       Timeout: 30
       Environment:
         Variables:
-          REPO_BUCKET: !Ref FirmwareBucket
-          DISTRIBUTION_ID: !Ref FirmwareDistribution
+          REPO_BUCKET: !Ref RepositoryBucket
+          DISTRIBUTION_ID: !Ref RepositoryDistribution
       Policies:
         - Statement:
             - Sid: ReadWriteRepositoryObjects
@@ -247,21 +247,21 @@ Resources:
                 - s3:GetObject
                 - s3:PutObject
               Resource:
-                - !Sub '${FirmwareBucket.Arn}/staging/*'
-                - !Sub '${FirmwareBucket.Arn}/current/*'
+                - !Sub '${RepositoryBucket.Arn}/staging/*'
+                - !Sub '${RepositoryBucket.Arn}/current/*'
             - Sid: ListBucketForSessionLookup
               Effect: Allow
               Action: s3:ListBucket
-              Resource: !GetAtt FirmwareBucket.Arn
+              Resource: !GetAtt RepositoryBucket.Arn
             - Sid: InvalidateCloudFront
               Effect: Allow
               Action: cloudfront:CreateInvalidation
-              Resource: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${FirmwareDistribution}'
+              Resource: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${RepositoryDistribution}'
       Events:
         ActivateApi:
           Type: Api
           Properties:
-            RestApiId: !Ref FirmwareApi
+            RestApiId: !Ref RepositoryApi
             Path: /repository/activate
             Method: post
             Auth:
@@ -301,9 +301,9 @@ Resources:
       Handler: index.handler
       Environment:
         Variables:
-          SIGNING_SECRET_ARN: !Ref FirmwareSigningPrivateKeySecret
-          SIGNING_KEY_PAIR_ID: !Ref FirmwareSigningPublicKey
-          DISTRIBUTION_DOMAIN: !GetAtt FirmwareDistribution.DomainName
+          SIGNING_SECRET_ARN: !Ref SigningPrivateKeySecret
+          SIGNING_KEY_PAIR_ID: !Ref SigningPublicKey
+          DISTRIBUTION_DOMAIN: !GetAtt RepositoryDistribution.DomainName
           SESSION_COOKIE_TTL: !Ref SessionCookieTtlSeconds
           DEVICE_IOT_POLICY_NAME: !Sub '${ProjectName}-${Environment}-device-policy'
       Policies:
@@ -311,7 +311,7 @@ Resources:
             - Sid: ReadSigningPrivateKey
               Effect: Allow
               Action: secretsmanager:GetSecretValue
-              Resource: !Ref FirmwareSigningPrivateKeySecret
+              Resource: !Ref SigningPrivateKeySecret
             - Sid: ValidateDeviceCertificate
               Effect: Allow
               Action:
@@ -322,7 +322,7 @@ Resources:
         AuthSessionApi:
           Type: Api
           Properties:
-            RestApiId: !Ref FirmwareApi
+            RestApiId: !Ref RepositoryApi
             Path: /auth/session
             Method: post
     Metadata:
@@ -362,13 +362,13 @@ Resources:
         SwaggerUi:
           Type: Api
           Properties:
-            RestApiId: !Ref FirmwareApi
+            RestApiId: !Ref RepositoryApi
             Path: /swagger
             Method: get
         SwaggerOpenApi:
           Type: Api
           Properties:
-            RestApiId: !Ref FirmwareApi
+            RestApiId: !Ref RepositoryApi
             Path: /swagger/openapi.yaml
             Method: get
     Metadata:
@@ -395,12 +395,12 @@ Resources:
         - Key: ManagedBy
           Value: aws-sam
 
-  FirmwareBucket:
+  RepositoryBucket:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      BucketName: !Sub '${ProjectName}-${Environment}-firmware-${AWS::AccountId}-${AWS::Region}'
+      BucketName: !Sub '${ProjectName}-${Environment}-apt-${AWS::AccountId}-${AWS::Region}'
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -440,10 +440,10 @@ Resources:
         - Key: ManagedBy
           Value: aws-sam
 
-  FirmwareBucketPolicy:
+  RepositoryBucketPolicy:
     Type: AWS::S3::BucketPolicy
     Properties:
-      Bucket: !Ref FirmwareBucket
+      Bucket: !Ref RepositoryBucket
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
@@ -452,32 +452,32 @@ Resources:
             Principal:
               Service: cloudfront.amazonaws.com
             Action: s3:GetObject
-            Resource: !Sub '${FirmwareBucket.Arn}/*'
+            Resource: !Sub '${RepositoryBucket.Arn}/*'
             Condition:
               StringEquals:
-                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${FirmwareDistribution}'
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${RepositoryDistribution}'
           - Sid: DenyInsecureTransport
             Effect: Deny
             Principal: '*'
             Action: s3:*
             Resource:
-              - !GetAtt FirmwareBucket.Arn
-              - !Sub '${FirmwareBucket.Arn}/*'
+              - !GetAtt RepositoryBucket.Arn
+              - !Sub '${RepositoryBucket.Arn}/*'
             Condition:
               Bool:
                 aws:SecureTransport: 'false'
 
-  FirmwareOriginAccessControl:
+  RepositoryOriginAccessControl:
     Type: AWS::CloudFront::OriginAccessControl
     Properties:
       OriginAccessControlConfig:
-        Name: !Sub '${ProjectName}-${Environment}-firmware-oac'
+        Name: !Sub '${ProjectName}-${Environment}-apt-oac'
         Description: !Sub 'OAC for the ${ProjectName}-${Environment} APT repository bucket'
         OriginAccessControlOriginType: s3
         SigningBehavior: always
         SigningProtocol: sigv4
 
-  FirmwareDistribution:
+  RepositoryDistribution:
     Type: AWS::CloudFront::Distribution
     Properties:
       DistributionConfig:
@@ -487,14 +487,14 @@ Resources:
         HttpVersion: http2and3
         IPV6Enabled: true
         Origins:
-          - Id: FirmwareS3Origin
-            DomainName: !GetAtt FirmwareBucket.RegionalDomainName
-            OriginAccessControlId: !GetAtt FirmwareOriginAccessControl.Id
+          - Id: RepositoryS3Origin
+            DomainName: !GetAtt RepositoryBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt RepositoryOriginAccessControl.Id
             OriginPath: /current
             S3OriginConfig:
               OriginAccessIdentity: ''
         DefaultCacheBehavior:
-          TargetOriginId: FirmwareS3Origin
+          TargetOriginId: RepositoryS3Origin
           ViewerProtocolPolicy: https-only
           AllowedMethods:
             - GET
@@ -505,10 +505,10 @@ Resources:
           Compress: false
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
           TrustedKeyGroups:
-            - !Ref FirmwareSigningKeyGroup
+            - !Ref SigningKeyGroup
         CacheBehaviors:
           - PathPattern: dists/*
-            TargetOriginId: FirmwareS3Origin
+            TargetOriginId: RepositoryS3Origin
             ViewerProtocolPolicy: https-only
             AllowedMethods:
               - GET
@@ -519,9 +519,9 @@ Resources:
             Compress: false
             CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
             TrustedKeyGroups:
-              - !Ref FirmwareSigningKeyGroup
+              - !Ref SigningKeyGroup
           - PathPattern: pool/*
-            TargetOriginId: FirmwareS3Origin
+            TargetOriginId: RepositoryS3Origin
             ViewerProtocolPolicy: https-only
             AllowedMethods:
               - GET
@@ -532,7 +532,7 @@ Resources:
             Compress: false
             CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
             TrustedKeyGroups:
-              - !Ref FirmwareSigningKeyGroup
+              - !Ref SigningKeyGroup
       Tags:
         - Key: Project
           Value: !Ref ProjectName
@@ -543,7 +543,7 @@ Resources:
         - Key: ManagedBy
           Value: aws-sam
 
-  FirmwareSigningPrivateKeySecret:
+  SigningPrivateKeySecret:
     Type: AWS::SecretsManager::Secret
     Properties:
       Name: !Sub '${ProjectName}-${Environment}-cf-signing-private-key'
@@ -578,7 +578,7 @@ Resources:
               Action:
                 - secretsmanager:PutSecretValue
                 - secretsmanager:GetSecretValue
-              Resource: !Ref FirmwareSigningPrivateKeySecret
+              Resource: !Ref SigningPrivateKeySecret
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
@@ -607,9 +607,9 @@ Resources:
     Type: Custom::CloudFrontKeyPair
     Properties:
       ServiceToken: !GetAtt KeyPairGeneratorFunction.Arn
-      SecretId: !Ref FirmwareSigningPrivateKeySecret
+      SecretId: !Ref SigningPrivateKeySecret
 
-  FirmwareSigningPublicKey:
+  SigningPublicKey:
     Type: AWS::CloudFront::PublicKey
     Properties:
       PublicKeyConfig:
@@ -618,14 +618,14 @@ Resources:
         Comment: !Sub 'Public key for ${ProjectName}-${Environment} signed cookies'
         EncodedKey: !GetAtt KeyPairCustomResource.PublicKeyPem
 
-  FirmwareSigningKeyGroup:
+  SigningKeyGroup:
     Type: AWS::CloudFront::KeyGroup
     Properties:
       KeyGroupConfig:
         Name: !Sub '${ProjectName}-${Environment}-signing-key-group'
         Comment: !Sub 'Trusted key group for ${ProjectName}-${Environment} signed cookies'
         Items:
-          - !Ref FirmwareSigningPublicKey
+          - !Ref SigningPublicKey
 
   DeviceIoTPolicy:
     Type: AWS::IoT::Policy
@@ -711,31 +711,31 @@ Resources:
 Outputs:
   ApiBaseUrl:
     Description: Base URL of the repository management REST API.
-    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}'
+    Value: !Sub 'https://${RepositoryApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}'
     Export:
       Name: !Sub '${ProjectName}-${Environment}-api-base-url'
 
   RepositoryUploadEndpoint:
     Description: Full URL for the repository upload endpoint.
-    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/repository/upload'
+    Value: !Sub 'https://${RepositoryApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/repository/upload'
 
   RepositoryActivateEndpoint:
     Description: Full URL for the repository activate endpoint.
-    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/repository/activate'
+    Value: !Sub 'https://${RepositoryApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/repository/activate'
 
   AuthSessionEndpoint:
     Description: Full URL for the device auth session endpoint.
-    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/auth/session'
+    Value: !Sub 'https://${RepositoryApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/auth/session'
 
   SwaggerUiUrl:
     Description: Public Swagger UI URL (no API key required).
-    Value: !Sub 'https://${FirmwareApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/swagger'
+    Value: !Sub 'https://${RepositoryApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/swagger'
 
   ApiKeyId:
     Description: >-
       API Key ID for /repository/* endpoints. Retrieve the key value from the
       API Gateway console or via `aws apigateway get-api-key --include-value`.
-    Value: !Ref FirmwareApiKey
+    Value: !Ref RepositoryApiKey
 
   RepositoryUploadFunctionArn:
     Description: ARN of the repository upload Lambda function.
@@ -751,28 +751,28 @@ Outputs:
 
   RepositoryBucketName:
     Description: Name of the private S3 bucket hosting the APT repository.
-    Value: !Ref FirmwareBucket
+    Value: !Ref RepositoryBucket
     Export:
       Name: !Sub '${ProjectName}-${Environment}-repository-bucket'
 
   DistributionId:
     Description: CloudFront distribution ID for APT repository delivery.
-    Value: !Ref FirmwareDistribution
+    Value: !Ref RepositoryDistribution
 
   DistributionDomainName:
     Description: CloudFront domain name for APT repository downloads.
-    Value: !GetAtt FirmwareDistribution.DomainName
+    Value: !GetAtt RepositoryDistribution.DomainName
     Export:
       Name: !Sub '${ProjectName}-${Environment}-cf-domain'
 
   SigningPublicKeyId:
     Description: CloudFront public key ID used for signed cookies.
-    Value: !Ref FirmwareSigningPublicKey
+    Value: !Ref SigningPublicKey
 
   DeviceIoTPolicyName:
     Description: IoT policy name attached to authorized device certificates.
     Value: !Sub '${ProjectName}-${Environment}-device-policy'
 
   FleetProvisioningTemplateName:
-    Description: IoT fleet provisioning template for manufacturing.
+    Description: IoT fleet provisioning template for device onboarding.
     Value: !Ref FleetProvisioningTemplate
