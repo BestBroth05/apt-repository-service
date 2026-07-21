@@ -8,7 +8,7 @@
 
 The service exposes `POST /repository/upload`, `POST /repository/activate`, and
 `POST /auth/session` (stub). It hosts a private Debian APT repository and provides
-a management API for the firmware team. API Gateway offers two options:
+a management API for the publisher. API Gateway offers two options:
 
 - **HTTP API (v2):** ~70% cheaper, lower latency, simpler; supports JWT and Lambda
   authorizers. Does **not** support API keys/usage plans, request validation, AWS

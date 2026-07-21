@@ -154,7 +154,7 @@ CloudFront invalidation, and expected download behavior.
 ## Publishing flow
 
 ```text
-Firmware Team
+Publisher
      ↓
 POST /repository/upload  (x-api-key)
      ↓
@@ -173,7 +173,7 @@ Key design points:
 
 - **S3 layout:** `staging/{publishId}/...` for in-progress uploads;
   `current/...` for the live APT tree (CloudFront `OriginPath: /current`).
-- **Firmware team owns signing:** GPG-signed Release/InRelease/Packages are
+- **Publisher owns signing:** GPG-signed Release/InRelease/Packages are
   uploaded as-is; this service only hosts and publishes.
 - **Atomic activation:** all staged files are validated before any copy to `current/`.
 - **Private delivery:** bucket blocks public access; CloudFront reads via OAC.
@@ -273,3 +273,8 @@ Future enhancements:
 - [ ] CloudWatch alarms/dashboards.
 
 Each item is delivered as IaC in `template.yaml` and documented with an ADR.
+
+## License
+
+License status is **pending manual review**. This repository currently has no
+`LICENSE` file, and no open-source license is claimed in this refactor.

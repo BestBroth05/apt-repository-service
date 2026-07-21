@@ -1,11 +1,11 @@
 # APT repository publishing flow
 
-End-to-end flow for the firmware team to publish a signed APT tree through the
+End-to-end flow for the publisher to publish a signed APT tree through the
 management plane API.
 
 ```mermaid
 flowchart TD
-  FT[Firmware Team]
+  FT[Publisher]
   UP["POST /repository/upload"]
   PRESIGN[Presigned S3 PUT URLs]
   PUT["PUT files to S3<br/>staging/{publishId}/..."]
@@ -27,7 +27,7 @@ flowchart TD
 
 ## Notes
 
-- The firmware team generates and GPG-signs the full APT tree **offline**.
+- The publisher generates and GPG-signs the full APT tree **offline**.
 - Upload URLs expire after `UploadUrlTtlSeconds` (default 15 minutes).
 - Activation is atomic: every file listed in the upload session must exist in staging
   before any copy to `current/` begins.

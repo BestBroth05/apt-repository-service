@@ -1,7 +1,7 @@
 {
   "name": "apt-repository-service",
   "version": "0.1.0",
-  "description": "Independent serverless microservice to host and publish a private Debian APT repository. Built with AWS SAM and defined entirely as Infrastructure as Code.",
+  "description": "APT Repository Service — serverless management plane to publish private Debian APT repositories on Amazon S3 and CloudFront. Built with AWS SAM.",
   "type": "module",
   "private": true,
   "engines": {

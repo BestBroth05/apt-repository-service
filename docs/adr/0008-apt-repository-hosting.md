@@ -5,7 +5,7 @@
 
 ## Context
 
-The firmware team distributes updates as a standard **Debian APT repository**
+The publisher distributes updates as a standard **Debian APT repository**
 (Release, InRelease, Packages, `.deb` pool, GPG signatures). Devices consume
 updates with `apt`, not a custom client-side updater.
 
@@ -50,7 +50,7 @@ On `POST /repository/activate`:
 
 ## Consequences
 
-- Clean separation: firmware team owns signing; this service owns hosting and publish.
+- Clean separation: publisher owns signing; this service owns hosting and publish.
 - `/auth/session` validates IoT certificates and issues signed cookies (ADR 0009).
 - CloudFront signing keys (ADR 0006) are retained for future signed cookies.
 - ADR 0007 (manifest events) is superseded.

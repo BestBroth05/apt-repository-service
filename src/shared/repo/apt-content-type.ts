@@ -1,6 +1,6 @@
 /**
  * Maps APT repository file extensions to Content-Type values for presigned PUT
- * uploads. The firmware team signs metadata offline; correct types help S3 and
+ * uploads. The publisher signs metadata offline; correct types help S3 and
  * CloudFront serve objects with sensible defaults.
  */
 const EXTENSION_CONTENT_TYPES: Record<string, string> = {

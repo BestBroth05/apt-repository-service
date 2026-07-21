@@ -5,10 +5,9 @@
 
 ## Context
 
-This project is delivered as a professional, self-contained artifact. The same
-infrastructure template will later be handed to the customer to deploy in their
-own AWS account. Future engineers (ours and the customer's) need to understand
-_why_ the architecture looks the way it does, not just _what_ it is.
+This project is a self-contained artifact with an account-agnostic SAM template.
+Future contributors need to understand _why_ the architecture looks the way it
+does, not just _what_ it is.
 
 ## Decision
 
@@ -20,5 +19,5 @@ new ADR that supersedes the previous one rather than editing history.
 ## Consequences
 
 - Decisions and their rationale are versioned alongside the code.
-- Onboarding and customer handover are faster and less ambiguous.
+- Onboarding for new contributors is faster and less ambiguous.
 - A small, ongoing documentation discipline is required from contributors.

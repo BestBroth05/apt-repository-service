@@ -30,7 +30,7 @@ Applied via `Globals` and per-resource properties in `template.yaml`:
 - **API Gateway access/execution logging is disabled** for now. Enabling it requires
   an account-level API Gateway CloudWatch Logs role (`AWS::ApiGateway::Account`),
   which is a global, account-wide resource. Depending on it would conflict with the
-  goal of "the customer only runs deploy" and could clash with existing account
+  goal of a single self-contained deploy and could clash with existing account
   configuration. Lambda logs + X-Ray provide sufficient observability at this stage.
   This can be added later behind a parameter/condition.
 

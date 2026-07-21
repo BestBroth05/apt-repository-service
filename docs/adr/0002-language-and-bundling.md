@@ -40,7 +40,7 @@ From milestone 2 the functions actually call the SDK
 `@aws-sdk/cloudfront-signer`, `@aws-sdk/client-secrets-manager`), and we
 deliberately **bundle** them (declared as runtime `dependencies`, no `External`):
 
-- **Determinism / reproducibility.** The customer runs the exact, version-pinned
+- **Determinism / reproducibility.** Deployments run the exact, version-pinned
   SDK we tested against, independent of the runtime's bundled SDK version (which
   AWS updates over time).
 - **No "is it in the runtime?" ambiguity** for helper packages such as
@@ -49,7 +49,7 @@ deliberately **bundle** them (declared as runtime `dependencies`, no `External`)
 
 The trade-off is larger bundles (~0.4-0.6 MB of tree-shaken JS per function
 instead of a few KB) and a marginally higher cold start, which is acceptable for
-a firmware-delivery service that is not latency critical.
+an APT publishing service that is not latency critical.
 
 ## Consequences
 

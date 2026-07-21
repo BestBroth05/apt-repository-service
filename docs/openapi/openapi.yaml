@@ -30,7 +30,7 @@ info:
     2. Client uploads each file directly to S3
     3. `POST /repository/activate` → validate, copy to `current/`, invalidate CloudFront
 
-    The firmware team generates and GPG-signs the APT tree offline. This API never
+    The publisher generates and GPG-signs the APT tree offline. This API never
     serves `.deb` binaries or metadata directly.
 
     ## Authentication
@@ -94,7 +94,7 @@ tags:
   - name: Repository
     description: |
       **Repository Management** — create upload sessions and activate staged APT
-      trees. Both endpoints require an API key. Typical caller: firmware release
+      trees. Both endpoints require an API key. Typical caller: package release
       tooling or CI pipeline.
   - name: Auth
     description: |
@@ -456,7 +456,7 @@ paths:
               summary: Packages index
               value: stable/dists/stable/main/binary-arm64/Packages.gz
             deb:
-              summary: Firmware package
+              summary: Demo package
               value: stable/pool/main/d/demo-package/demo-package_1.0.0_arm64.deb
         - name: Cookie
           in: header

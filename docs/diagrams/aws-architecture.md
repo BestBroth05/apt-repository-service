@@ -33,7 +33,7 @@ flowchart TB
     CF[CloudFront + OAC]
   end
 
-  FT[Firmware Team] -->|x-api-key| APIGW
+  FT[Publisher] -->|x-api-key| APIGW
   UPLOAD -->|presigned PUT| STAGING
   FT -->|direct PUT| STAGING
   ACTIVATE -->|copy + invalidate| CURRENT

@@ -18,8 +18,8 @@ signed cookies on `POST /auth/session`.
 Hard requirements for this project:
 
 - **100% Infrastructure as Code** -- no resource created by hand in the console.
-- The **same `template.yaml` deploys unchanged** to the developer account today and
-  to the customer account later, with no manual pre-steps.
+- The **same `template.yaml` deploys unchanged** into any target AWS account,
+  with no manual pre-steps.
 - **No secrets in source control**, parameters, or CloudFormation outputs.
 
 Options considered:

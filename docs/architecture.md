@@ -19,15 +19,15 @@ Detailed Mermaid diagrams (render on GitHub):
 
 ```mermaid
 flowchart LR
-  FirmwareTeam[Firmware Team] -->|"POST /repository/upload"| ApiGw[API Gateway REST]
-  FirmwareTeam -->|"POST /repository/activate"| ApiGw
+  Publisher[Publisher] -->|"POST /repository/upload"| ApiGw[API Gateway REST]
+  Publisher -->|"POST /repository/activate"| ApiGw
   Device[Device] -->|"POST /auth/session"| ApiGw
   Device -->|apt via local proxy| CF[CloudFront + OAC]
   ApiGw --> UploadFn[Lambda RepositoryUpload]
   ApiGw --> ActivateFn[Lambda RepositoryActivate]
   ApiGw --> AuthFn[Lambda AuthSession]
   UploadFn -->|presigned PUT| S3[(S3 private bucket)]
-  FirmwareTeam -->|PUT APT tree| S3
+  Publisher -->|PUT APT tree| S3
   ActivateFn -->|copy staging to current| S3
   ActivateFn -->|CreateInvalidation| CF
   AuthFn -->|DescribeCertificate| IoT[AWS IoT Core]
@@ -75,7 +75,7 @@ Rule of thumb: **handlers never import the AWS SDK**; services never read
 
 ```mermaid
 sequenceDiagram
-  participant FT as Firmware Team
+  participant FT as Publisher
   participant G as API Gateway
   participant U as Upload Lambda
   participant S3 as S3

@@ -4,7 +4,7 @@ Mermaid diagrams for this project. GitHub renders `.md` files automatically.
 
 | File                                           | Description                                                  |
 | ---------------------------------------------- | ------------------------------------------------------------ |
-| [publishing-flow.md](publishing-flow.md)       | Firmware team publish workflow (current milestone)           |
+| [publishing-flow.md](publishing-flow.md)       | Publisher publish workflow (current milestone)           |
 | [aws-architecture.md](aws-architecture.md)     | AWS components: API Gateway, Lambda, S3, CloudFront, signing |
 | [device-auth-flow.md](device-auth-flow.md)     | Device auth with IoT + signed cookies (current)              |
 | [future-device-auth.md](future-device-auth.md) | Historical planning diagram (superseded)                     |
