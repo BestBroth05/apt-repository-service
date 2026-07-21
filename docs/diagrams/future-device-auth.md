@@ -24,7 +24,7 @@ flowchart TD
 
 ## Planned capabilities
 
-- **Device identity:** fleet provisioning of X.509 certificates during manufacturing.
+- **Device identity:** fleet provisioning of X.509 certificates during device onboarding.
 - **Revocation:** deactivate IoT certificate to block a single device.
 - **Temporary access:** `/auth/session` returns signed cookies scoped to `current/*`.
 - **Local agent:** lightweight systemd service on Raspberry Pi to renew cookies and

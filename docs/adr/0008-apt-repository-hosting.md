@@ -22,7 +22,7 @@ The initial manifest-driven update-check design was removed. The service must:
 ### Two planes
 
 - **Management plane** (API Gateway + Lambda): `POST /repository/upload` and
-  `POST /repository/activate`, protected by **API Key + Usage Plan**. The firmware
+  `POST /repository/activate`, protected by **API Key + Usage Plan**. Publishers
   team uploads to `staging/{publishId}/...` and activates when complete.
 - **Distribution plane** (CloudFront + S3 + OAC): serves `current/...` to devices.
   The API never serves binaries or APT metadata.

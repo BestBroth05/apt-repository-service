@@ -32,6 +32,6 @@ repository publishing:
 ## Consequences
 
 - Slightly higher per-request cost than HTTP API. Publish traffic is low-volume
-  (firmware releases), so cost impact is negligible.
+  (package releases), so cost impact is negligible.
 - The security roadmap (IoT device auth, WAF) can be implemented without changing
   the API type.

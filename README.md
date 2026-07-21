@@ -284,15 +284,13 @@ Trade-offs and alternatives are recorded under [`docs/adr/`](docs/adr/).
 - `/auth/session` has no built-in WAF or mTLS proof-of-possession.
 - APT metadata signing remains an offline publisher responsibility.
 - License status is pending manual review (no open-source license claimed yet).
-- CloudFormation logical IDs still use older `Firmware*` names in `template.yaml`
-  even though the public project name is APT Repository Service.
 
 ## Roadmap
 
 - [ ] Stronger device proof-of-possession (mTLS or challenge-response)
 - [ ] WAF rate limits on `/auth/session`
 - [ ] CloudWatch alarms/dashboards as IaC
-- [ ] Rename remaining `Firmware*` logical IDs for naming consistency
+- [x] Rename CloudFormation logical IDs away from Firmware* prefixes
 - [ ] License decision after ownership review
 
 ## Contributing

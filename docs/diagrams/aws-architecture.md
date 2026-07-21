@@ -8,7 +8,7 @@ flowchart TB
     APIGW[API Gateway REST]
     UPLOAD[RepositoryUpload Lambda]
     ACTIVATE[RepositoryActivate Lambda]
-    AUTH[AuthSession Lambda<br/>501 stub]
+    AUTH[AuthSession Lambda]
     APIGW --> UPLOAD
     APIGW --> ACTIVATE
     APIGW --> AUTH

@@ -5,9 +5,9 @@
 
 ## Context
 
-Devices must download firmware from a private APT repository served through
+Devices download packages from a private APT repository served through
 CloudFront. The distribution requires signed cookies (`TrustedKeyGroups`). Each
-device needs a **permanent identity** provisioned at manufacturing and a way to
+device needs a **permanent identity** provisioned onto the device and a way to
 obtain **short-lived access** without shared passwords.
 
 Requirements:
@@ -21,8 +21,8 @@ Requirements:
 
 ### Device identity — AWS IoT Core
 
-- **Fleet provisioning template** (`FleetProvisioningTemplate`) creates at
-  manufacturing: Thing + certificate + policy attachment.
+- **Fleet provisioning template** (`FleetProvisioningTemplate`) creates during
+  device onboarding: Thing + certificate + policy attachment.
 - **IoT policy** (`DeviceIoTPolicy`) grants minimal `iot:Connect` (extensible later).
 - **Revocation:** `aws iot update-certificate --new-status INACTIVE`. No separate
   registry — certificate status is the source of truth.
@@ -70,7 +70,7 @@ apt is configured to use `http://127.0.0.1:8888` as its HTTP proxy.
 ### Security notes
 
 - `certificateId` alone is not cryptographically strong proof of possession; it is
-  acceptable when combined with manufacturing-controlled storage on the device and
+  acceptable when combined with operator-controlled storage on the device and
   network-level constraints. A future ADR may add challenge-response or mTLS.
 - `/auth/session` is public (no API key) — rate limiting via WAF is recommended for
   production (ADR 0003).
@@ -79,5 +79,5 @@ apt is configured to use `http://127.0.0.1:8888` as its HTTP proxy.
 
 - Revocation is immediate for new sessions; existing cookies expire naturally.
 - No DynamoDB or custom device registry.
-- Manufacturing must run fleet provisioning and store `certificateId` on each device.
+- Operators must run fleet provisioning and store `certificateId` on each device.
 - OpenAPI and smoke tests updated for 200/403 paths.

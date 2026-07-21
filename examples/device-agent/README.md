@@ -8,7 +8,7 @@ Lightweight systemd services that:
 ## Prerequisites
 
 - Python 3.9+ and `jq` on the device
-- IoT device certificate provisioned at manufacturing (see [Provisioning](#provisioning))
+- IoT device certificate provisioned onto the device (see [Provisioning](#provisioning))
 - `IOT_CERTIFICATE_ID` stored on the device (from fleet provisioning)
 
 ## Install
