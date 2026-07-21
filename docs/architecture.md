@@ -1,8 +1,9 @@
 # Architecture
 
-Independent, serverless microservice that **hosts and publishes** a private Debian
-APT repository. Devices consume firmware via `apt` through CloudFront; this service
-does not serve binaries or decide which version to install.
+Serverless management and distribution planes for a private Debian APT repository.
+Publishers upload a signed tree; devices consume packages via `apt` through
+CloudFront. This service does not sign packages or decide which version a device
+should install.
 
 ## Diagrams
 
@@ -36,13 +37,16 @@ flowchart LR
   CF -->|OAC read current/*| S3
   KeyGen[Custom Resource KeyPairGenerator] -.->|deploy time| Secrets
   KeyGen -.->|public key| CF
-  Mfg[Manufacturing] -.->|fleet provisioning| IoT
+  Provisioning[Device provisioning] -.->|fleet provisioning| IoT
 ```
 
 The signing key pair is generated at deploy time (private key → Secrets Manager,
-public key → CloudFront Key Group). Devices obtain short-lived signed cookies via
-`/auth/session` after IoT certificate validation. All functions emit CloudWatch Logs
-and X-Ray traces.
+public key → CloudFront Key Group). Optionally, devices obtain short-lived signed
+cookies via `/auth/session` after IoT certificate validation. All functions emit
+CloudWatch Logs and X-Ray traces.
+
+For a narrative walkthrough of publish → activate → live channel, see
+[`publishing-flow.md`](publishing-flow.md).
 
 ## Code architecture (layers)
 
