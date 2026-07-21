@@ -7,8 +7,8 @@ info:
     name: Platform Team
     email: apt-platform-team@example.com
   license:
-    name: Proprietary
-    identifier: LicenseRef-Proprietary
+    name: License status pending review
+    url: https://github.com/BestBroth05/apt-repository-service#license
   x-logo:
     url: ../swagger/logo-placeholder.svg
     altText: APT Repository Service
@@ -99,7 +99,7 @@ tags:
   - name: Auth
     description: |
       **Device Access** — obtain temporary CloudFront signed cookies using an
-      AWS IoT Core device certificate provisioned at manufacturing.
+      AWS IoT Core device certificate provisioned onto the device.
   - name: Download
     description: |
       **APT Download** — fetch repository files from CloudFront (not API Gateway).
@@ -711,7 +711,7 @@ components:
       properties:
         certificateId:
           type: string
-          description: AWS IoT Core certificate ID (64 hex characters) provisioned at manufacturing.
+          description: AWS IoT Core certificate ID (64 hex characters) provisioned onto the device.
           minLength: 64
           maxLength: 64
           pattern: '^[a-f0-9]{64}$'

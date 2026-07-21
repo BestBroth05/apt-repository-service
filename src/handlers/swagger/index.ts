@@ -55,9 +55,7 @@ export const handler = async (
 
 /** swagger-ui@4 only supports OpenAPI 3.0.x — adapt a copy for rendering. */
 function adaptOpenApiForClassicUi(yamlText: string): string {
-  return yamlText
-    .replace(/^openapi:\s*['"]?3\.1\.0['"]?\s*$/m, 'openapi: 3.0.3')
-    .replace(/^\s*identifier:\s*LicenseRef-Proprietary\s*$/m, '');
+  return yamlText.replace(/^openapi:\s*['"]?3\.1\.0['"]?\s*$/m, 'openapi: 3.0.3');
 }
 
 function swaggerHtml(openApiUrl: string): string {
