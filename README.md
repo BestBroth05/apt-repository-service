@@ -1,192 +1,188 @@
 # APT Repository Service
 
-Independent, serverless microservice to **host and publish** a private Debian APT
-repository, built with **AWS SAM** and defined entirely as **Infrastructure as Code
-(IaC)**.
+Serverless TypeScript service that stores immutable Debian APT repository
+snapshots in Amazon S3, promotes a selected publish to a live channel, and
+distributes files through CloudFront.
 
-This service is fully decoupled from any main backend: it is deployed on its own via
-a single, account-agnostic CloudFormation/SAM template that you can deploy into any
-AWS account with `sam deploy`.
+The project is defined entirely as AWS SAM / CloudFormation infrastructure and
+exposes a small management API for publishers. Device download access through
+IoT certificate validation and CloudFront signed cookies is implemented as an
+optional capability.
 
-> Status: the **management plane** is implemented — presigned staging uploads and
-> atomic repository activation with CloudFront invalidation. The **distribution
-> plane** (CloudFront + S3 + OAC) is configured for APT delivery. Device
-> authentication (`POST /auth/session`) with CloudFront signed cookies and a
-> reference device agent. See [Publishing flow](#publishing-flow) and the [Roadmap](#roadmap).
+## Problem
 
-## Table of contents
+Teams that ship packages as a Debian APT repository need more than a public S3
+bucket:
 
-- [Architecture](#architecture)
-- [Project structure](#project-structure)
-- [API Documentation](#api-documentation)
-- [Diagrams](#diagrams)
-- [Testing](#testing)
-- [Publishing flow](#publishing-flow)
-- [Prerequisites](#prerequisites)
-- [Getting started](#getting-started)
-- [Local development](#local-development)
-- [Deployment](#deployment)
-- [Template parameters](#template-parameters)
-- [CI/CD](#cicd)
-- [Security notes](#security-notes)
-- [Roadmap](#roadmap)
+- Upload a full signed tree without coupling packaging to the hosting stack
+- Activate one tree as the live channel
+- Keep the live objects private while still serving them at the edge
+- Inspect what was published and invalidate CDN caches after promotion
+- Optionally authenticate devices before they can download
+
+This repository implements that management and distribution plane.
+
+## Capabilities
+
+| Capability | Status |
+| ---------- | ------ |
+| Create a publish session with presigned S3 upload URLs | Implemented |
+| Activate a staged tree onto the live `current/` prefix | Implemented |
+| CloudFront distribution with OAC over private S3 | Implemented |
+| CloudFront invalidation on activate | Implemented |
+| API key protection for management endpoints | Implemented |
+| OpenAPI 3.1 contract + Swagger UI | Implemented |
+| Optional IoT certificate → signed cookie session | Implemented |
+| Reference device agent example | Implemented |
+| Unit tests + CI validation (lint, typecheck, SAM) | Implemented |
 
 ## Architecture
 
-Three REST endpoints form the **management plane**:
+Two planes:
 
-- `POST /repository/upload` — presigned S3 PUT URLs for staging (API Key)
-- `POST /repository/activate` — validate, publish to `current/`, invalidate CDN (API Key)
-- `POST /auth/session` — device authentication (IoT certificate → signed cookies)
+1. **Management plane** — API Gateway + Lambda. Publishers authenticate with an
+   API key and call upload/activate.
+2. **Distribution plane** — private S3 + CloudFront (OAC). Devices fetch APT
+   objects from CloudFront, not from the management API.
 
-The **distribution plane** is CloudFront + private S3 + OAC. Devices consume the
-APT repository through CloudFront (not through this API). A deploy-time custom
-resource generates the CloudFront signing key pair for future signed cookies.
+```mermaid
+flowchart LR
+  Publisher[Publisher] -->|x-api-key| APIGW[API Gateway]
+  Device[Device] -->|optional /auth/session| APIGW
+  Device -->|apt download| CF[CloudFront + OAC]
+  APIGW --> Upload[Upload Lambda]
+  APIGW --> Activate[Activate Lambda]
+  APIGW --> Auth[Auth Session Lambda]
+  Upload -->|presigned PUT| S3[(S3 bucket)]
+  Publisher -->|PUT files| S3
+  Activate -->|promote to current/| S3
+  Activate -->|invalidate| CF
+  Auth -->|DescribeCertificate| IoT[IoT Core]
+  Auth -->|signed cookies| Device
+  CF -->|read current/*| S3
+```
 
-The code follows a strict layered architecture (`handlers -> services ->
-integrations`, with `shared` and `config` as cross-cutting concerns).
+Code layout:
 
-For diagrams and ADRs, see [`docs/architecture.md`](docs/architecture.md),
-[`docs/diagrams/`](docs/diagrams/), and [`docs/adr/`](docs/adr).
+```text
+handlers → services → integrations
+             ↘ shared / config
+```
 
-## Project structure
+Handlers parse HTTP. Services own publish/activation rules. Integrations wrap
+AWS SDK clients. Details: [`docs/architecture.md`](docs/architecture.md),
+[`docs/adr/`](docs/adr/).
+
+## Publishing lifecycle
+
+```mermaid
+sequenceDiagram
+  participant P as Publisher
+  participant API as API Gateway
+  participant S3 as S3
+  participant CF as CloudFront
+  P->>API: POST /repository/upload
+  API-->>P: publishId + presigned PUT URLs
+  P->>S3: PUT each APT file to staging/{publishId}/
+  P->>API: POST /repository/activate
+  API->>S3: validate + copy to current/
+  API->>CF: CreateInvalidation
+  API-->>P: filesPublished + invalidationId
+```
+
+Narrative and storage prefixes: [`docs/publishing-flow.md`](docs/publishing-flow.md).
+
+Key behaviors:
+
+- The publisher owns GPG signing offline; this service only hosts and promotes.
+- Activation validates every expected file before copying to `current/`.
+- CloudFront `OriginPath` is `/current`.
+
+## Technology stack
+
+- TypeScript (Node.js 22, ARM64 Lambdas)
+- AWS SAM / CloudFormation
+- Amazon S3, CloudFront, API Gateway, Secrets Manager
+- Optional: AWS IoT Core (device certificates)
+- Vitest, ESLint, Prettier, Redocly OpenAPI lint
+- GitHub Actions CI (no AWS credentials required for validate/build)
+
+## Repository structure
 
 ```text
 .
-├── .github/workflows/       # CI (validate/build) and Deploy (OIDC, manual) pipelines
+├── .github/workflows/     # CI and optional OIDC deploy
 ├── docs/
-│   ├── architecture.md       # Architecture overview and diagrams
-│   ├── api.md                # Pointer to OpenAPI contract
-│   ├── diagrams/             # Mermaid architecture diagrams
-│   ├── testing.md            # Manual smoke test procedure
-│   ├── openapi/openapi.yaml  # Authoritative API contract (OpenAPI 3.1)
-│   ├── swagger.cjs           # Loads OpenAPI YAML (swagger-ui-express)
-│   ├── swagger-server.cjs    # Local Swagger UI server
-│   ├── swagger/index.html    # Static fallback Swagger UI
-│   └── adr/                  # Architecture Decision Records (0001-0009)
-├── postman/                  # Postman collection + environment for smoke tests
-├── events/                   # Sample API Gateway events for `sam local invoke`
+│   ├── architecture.md
+│   ├── publishing-flow.md
+│   ├── api.md
+│   ├── testing.md
+│   ├── openapi/openapi.yaml
+│   ├── diagrams/
+│   └── adr/
+├── examples/device-agent/ # optional Raspberry Pi proxy example
+├── events/                # sam local invoke payloads
+├── postman/               # smoke-test collection
 ├── src/
-│   ├── handlers/             # Lambda entry points (thin adapters)
-│   │   ├── repository-upload/  # POST /repository/upload
-│   │   ├── repository-activate/# POST /repository/activate
-│   │   ├── auth-session/       # POST /auth/session (IoT → signed cookies)
-│   │   └── keypair-generator/  # CFN custom resource -> signing key pair
-│   ├── services/             # Business/domain logic
-│   │   ├── repository/       # Upload sessions and activation
-│   │   └── access/           # Device auth stub
-│   ├── integrations/         # AWS SDK adapters (s3, cloudfront, secrets)
-│   ├── shared/               # http helpers, logging, errors, APT content-types
-│   └── config/               # Typed configuration from environment variables
-├── tests/unit/               # Vitest unit tests
-├── template.yaml             # Infrastructure as Code (SAM/CloudFormation)
-├── samconfig.toml            # SAM CLI convenience config (developer account)
-├── package.json
-├── tsconfig.json
-├── eslint.config.mjs
-└── .prettierrc.json
+│   ├── handlers/
+│   ├── services/
+│   ├── integrations/
+│   ├── shared/
+│   └── config/
+├── tests/unit/
+├── template.yaml
+├── samconfig.toml
+├── .env.example
+├── CONTRIBUTING.md
+└── SECURITY.md
 ```
 
-## API Documentation
+## API overview
 
-The **authoritative API contract** is the OpenAPI 3.1 specification:
+Authoritative contract: [`docs/openapi/openapi.yaml`](docs/openapi/openapi.yaml).
 
-| Resource     | Path                                                     |
-| ------------ | -------------------------------------------------------- |
-| OpenAPI spec | [`docs/openapi/openapi.yaml`](docs/openapi/openapi.yaml) |
-| Swagger UI   | `GET /swagger` (public API URL) or `npm run docs:serve` locally |
+| Method | Path | Auth | Purpose |
+| ------ | ---- | ---- | ------- |
+| `POST` | `/repository/upload` | API key | Create publish + presigned URLs |
+| `POST` | `/repository/activate` | API key | Promote publish to live channel |
+| `POST` | `/auth/session` | IoT certificate id | Optional signed cookies |
+| `GET` | `https://{cfDomain}/{objectKey}` | Signed cookies | APT object download |
+| `GET` | `/swagger` | None | Swagger UI |
 
-### View docs
+Local docs: `npm run docs:serve` → http://localhost:8080/swagger/
 
-**Deployed (public URL, no API key):**
+## Example workflow
 
-```text
-https://{apiId}.execute-api.{region}.amazonaws.com/{stage}/swagger
-```
-
-Stack output: `SwaggerUiUrl`
-
-**Local:**
+Fictional data only. Replace placeholders with your stack outputs.
 
 ```bash
-npm run docs:serve
-# Open http://localhost:8080/swagger/
+API_BASE='https://example.execute-api.us-east-1.amazonaws.com/dev'
+API_KEY='replace-me'
+
+# 1) Create a publish session
+curl -sS -X POST "$API_BASE/repository/upload" \
+  -H "x-api-key: $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "files": [
+      {"path": "stable/dists/stable/InRelease"},
+      {"path": "stable/pool/main/d/demo-package/demo-package_1.0.0_arm64.deb"}
+    ]
+  }' | tee upload.json
+
+# 2) PUT each file to its uploadUrl with the returned Content-Type
+# 3) Activate
+PUBLISH_ID=$(jq -r .publishId upload.json)
+curl -sS -X POST "$API_BASE/repository/activate" \
+  -H "x-api-key: $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d "{\"publishId\":\"$PUBLISH_ID\"}"
 ```
 
-Validate the spec:
+Full smoke procedure: [`docs/testing.md`](docs/testing.md).  
+Postman: [`postman/`](postman/).
 
-```bash
-npm run openapi:lint
-```
-
-Quick reference:
-
-| Method | Path                   | Description                             | Auth    |
-| ------ | ---------------------- | --------------------------------------- | ------- |
-| POST   | `/repository/upload`   | Create upload session (presigned URLs)  | API Key |
-| POST   | `/repository/activate` | Publish staged tree to live prefix      | API Key |
-| POST   | `/auth/session`        | Device auth (IoT cert → signed cookies) | None    |
-| GET    | `https://{cf}/{path}`  | Download APT object via CloudFront      | Cookies |
-
-See [`docs/api.md`](docs/api.md) for details.
-
-## Diagrams
-
-Mermaid diagrams (auto-render on GitHub):
-
-| Diagram                                                                      | Description                              |
-| ---------------------------------------------------------------------------- | ---------------------------------------- |
-| [`docs/diagrams/publishing-flow.md`](docs/diagrams/publishing-flow.md)       | Upload → staging → activate → live       |
-| [`docs/diagrams/aws-architecture.md`](docs/diagrams/aws-architecture.md)     | AWS components and data flow             |
-| [`docs/diagrams/device-auth-flow.md`](docs/diagrams/device-auth-flow.md)     | Device auth + signed cookies (current)   |
-| [`docs/diagrams/future-device-auth.md`](docs/diagrams/future-device-auth.md) | Historical planning diagram (superseded) |
-
-## Testing
-
-Manual smoke test procedure: [`docs/testing.md`](docs/testing.md)  
-Postman collection: [`postman/`](postman/)
-
-Device agent for Raspberry Pi: [`examples/device-agent/`](examples/device-agent/)
-
-Covers upload session creation, presigned PUT uploads, activation, S3 verification,
-CloudFront invalidation, and expected download behavior.
-
-## Publishing flow
-
-```text
-Publisher
-     ↓
-POST /repository/upload  (x-api-key)
-     ↓
-Presigned S3 PUT URLs  →  staging/{publishId}/...
-     ↓
-PUT each file directly to S3
-     ↓
-POST /repository/activate  (x-api-key)
-     ↓
-Validate + copy staging → current + CloudFront invalidation
-     ↓
-Repository live at CloudFront (devices use apt — future milestone)
-```
-
-Key design points:
-
-- **S3 layout:** `staging/{publishId}/...` for in-progress uploads;
-  `current/...` for the live APT tree (CloudFront `OriginPath: /current`).
-- **Publisher owns signing:** GPG-signed Release/InRelease/Packages are
-  uploaded as-is; this service only hosts and publishes.
-- **Atomic activation:** all staged files are validated before any copy to `current/`.
-- **Private delivery:** bucket blocks public access; CloudFront reads via OAC.
-
-## Prerequisites
-
-- **Node.js 22.x** (see [`.nvmrc`](.nvmrc); run `nvm use`).
-- **npm 10+**.
-- **AWS SAM CLI** (`sam --version`).
-- **AWS CLI v2** configured with credentials for deployment.
-- **Docker** (optional) — only for `sam local start-api` / `sam local invoke`.
-
-## Getting started
+## Local development
 
 ```bash
 nvm use
@@ -194,11 +190,12 @@ npm ci
 npm run typecheck
 npm run lint
 npm test
+npm run openapi:lint
 npm run validate
 npm run build
 ```
 
-## Local development
+SAM local helpers:
 
 ```bash
 npm run local:upload
@@ -207,74 +204,102 @@ npm run local:auth
 npm run local:api
 ```
 
+See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Environment configuration
+
+Runtime configuration is injected by SAM from `template.yaml`. For documentation
+and local tooling, copy [`.env.example`](.env.example) and fill placeholders only.
+Never commit real keys, ARNs from personal accounts, or certificate material.
+`.gitignore` excludes `.env` and key files.
+
+## Testing
+
+| Command | Purpose |
+| ------- | ------- |
+| `npm test` | Unit tests (Vitest) |
+| `npm run test:coverage` | Coverage report |
+| `npm run lint` / `typecheck` | Static checks |
+| `npm run openapi:lint` | OpenAPI validation |
+| `npm run validate` / `build` | SAM template validate + build |
+
+Manual end-to-end checks against a deployed stack are documented in
+[`docs/testing.md`](docs/testing.md). Those steps need AWS credentials for your
+own account; this repository does not ship production credentials.
+
 ## Deployment
 
 ```bash
 sam build
-sam deploy --guided     # first time
-sam deploy              # subsequent deploys
+sam deploy --guided   # first deploy
+sam deploy            # later deploys
 ```
 
-After deploy, retrieve the API key value:
+Capture stack outputs (`ApiBaseUrl`, `ApiKeyId`, `RepositoryBucketName`,
+`DistributionDomainName`, …), then retrieve the API key value:
 
 ```bash
-aws apigateway get-api-key --api-key <ApiKeyId from stack output> --include-value
+aws apigateway get-api-key --api-key <ApiKeyId> --include-value --query value --output text
 ```
 
-Stack outputs include `RepositoryUploadEndpoint`, `RepositoryActivateEndpoint`,
-`RepositoryBucketName`, `DistributionDomainName`, and `ApiKeyId`.
+### Template parameters (defaults)
 
-## Template parameters
+| Parameter | Default | Notes |
+| --------- | ------- | ----- |
+| `ProjectName` | `apt-repository-service` | Resource naming prefix |
+| `Environment` | `dev` | Also API stage name |
+| `Owner` | `apt-platform-team` | Tagging |
+| `UploadUrlTtlSeconds` | `900` | Presigned URL TTL |
+| `SessionCookieTtlSeconds` | `3600` | Signed cookie TTL |
+| `CloudFrontPriceClass` | `PriceClass_100` | Edge footprint vs cost |
 
-| Parameter                         | Default                | Description                                   |
-| --------------------------------- | ---------------------- | --------------------------------------------- |
-| `ProjectName`                     | `apt-repository-service` | Resource naming prefix and tags               |
-| `Environment`                     | `dev`                  | `dev` \| `staging` \| `prod`; API stage name  |
-| `Owner`                           | `apt-platform-team`    | `Owner` tag value                             |
-| `LogLevel`                        | `info`                 | Lambda log verbosity                          |
-| `LogRetentionInDays`              | `30`                   | CloudWatch Logs retention                     |
-| `UploadUrlTtlSeconds`             | `900`                  | TTL for presigned staging upload URLs         |
-| `CloudFrontPriceClass`            | `PriceClass_100`       | Edge coverage vs cost                         |
-| `NoncurrentVersionExpirationDays` | `90`                   | Retention for superseded S3 object versions   |
-| `StagingExpirationDays`           | `7`                    | Expiration for incomplete `staging/*` uploads |
-| `SessionCookieTtlSeconds`         | `3600`                 | TTL for CloudFront signed cookies             |
+CI: `.github/workflows/ci.yml` runs on `main` without AWS secrets. Deploy via
+OIDC is optional (`deploy.yml`); see ADR 0005.
 
-## CI/CD
+## Security considerations
 
-- **`ci.yml`** — on push/PR to `main`: typecheck, lint, tests, `sam validate --lint`, `sam build`.
-- **`deploy.yml`** — manual `workflow_dispatch` with GitHub OIDC (see [ADR 0005](docs/adr/0005-security-and-cicd.md)).
+- Management endpoints require `x-api-key` + usage plan.
+- Bucket is private; CloudFront reads via OAC only.
+- Object key validation rejects unsafe paths before presigning.
+- Signing keys are generated at deploy time and stored in Secrets Manager.
+- `/auth/session` is reachable without an API key by design; rate-limit it (for
+  example with WAF) before exposing it broadly.
 
-## Security notes
+More detail: [`SECURITY.md`](SECURITY.md).
 
-- **Repository endpoints** require an API key (`x-api-key`) via API Gateway usage plan.
-- **Device auth** uses IoT certificate validation; `/auth/session` is unauthenticated (consider WAF for production).
-- IAM: scoped inline policies per function (least privilege).
-- S3: public access blocked, SSE-S3, TLS enforced, OAC-only reads from CloudFront.
-- Signing private key: Secrets Manager only; generated at deploy time by custom resource.
+## Design decisions
+
+- **Publish then activate** keeps packaging offline and makes promotion explicit.
+- **Presigned uploads** avoid proxying large `.deb` files through Lambda.
+- **Layered modules** keep handlers free of AWS SDK imports.
+- **SAM single template** keeps the demo deployable without a separate backend.
+- **Signed cookies + IoT** demonstrate private APT delivery without baking
+  credentials into package indexes.
+
+Trade-offs and alternatives are recorded under [`docs/adr/`](docs/adr/).
+
+## Current limitations
+
+- No publish list/get/delete management API in this branch (upload + activate only).
+- `/auth/session` has no built-in WAF or mTLS proof-of-possession.
+- APT metadata signing remains an offline publisher responsibility.
+- License status is pending manual review (no open-source license claimed yet).
+- CloudFormation logical IDs still use older `Firmware*` names in `template.yaml`
+  even though the public project name is APT Repository Service.
 
 ## Roadmap
 
-Delivered:
+- [ ] Stronger device proof-of-possession (mTLS or challenge-response)
+- [ ] WAF rate limits on `/auth/session`
+- [ ] CloudWatch alarms/dashboards as IaC
+- [ ] Rename remaining `Firmware*` logical IDs for naming consistency
+- [ ] License decision after ownership review
 
-- [x] APT repository hosting (S3 `current/` + CloudFront + OAC).
-- [x] Management plane: upload sessions + atomic activation + invalidation.
-- [x] API Key + Usage Plan for publish endpoints.
-- [x] OpenAPI 3.1 contract + Swagger UI.
-- [x] CloudFront signing key pair + signed cookies.
-- [x] AWS IoT Core device identity (policy + fleet provisioning template).
-- [x] `POST /auth/session` — CloudFront signed cookies.
-- [x] Reference device agent (`examples/device-agent/`).
-- [x] E2E smoke tests including revocation (`docs/testing.md`).
+## Contributing
 
-Future enhancements:
-
-- [ ] mTLS or challenge-response for stronger device proof-of-possession.
-- [ ] AWS WAF rate limiting on `/auth/session`.
-- [ ] CloudWatch alarms/dashboards.
-
-Each item is delivered as IaC in `template.yaml` and documented with an ADR.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 
 License status is **pending manual review**. This repository currently has no
-`LICENSE` file, and no open-source license is claimed in this refactor.
+`LICENSE` file. No MIT, Apache, or other open-source license is claimed here.

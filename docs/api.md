@@ -6,10 +6,13 @@ The **authoritative API contract** for this service is the OpenAPI 3.1 specifica
 | --------------------- | --------------------------------------------------- |
 | OpenAPI spec          | [`docs/openapi/openapi.yaml`](openapi/openapi.yaml) |
 | Swagger UI            | `GET /swagger` (deployed) or `npm run docs:serve` |
+| Architecture          | [`docs/architecture.md`](architecture.md)           |
+| Publishing flow       | [`docs/publishing-flow.md`](publishing-flow.md)     |
 | Architecture diagrams | [`docs/diagrams/`](diagrams/)                       |
 | Manual smoke tests    | [`docs/testing.md`](testing.md)                     |
 | Postman collection    | [`postman/`](../postman/)                           |
 | Device agent example  | [`examples/device-agent/`](../examples/device-agent/) |
+| Security              | [`SECURITY.md`](../SECURITY.md)                     |
 
 ## Viewing the documentation locally
 
